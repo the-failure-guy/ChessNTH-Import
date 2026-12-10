@@ -19,13 +19,13 @@
     "test:integration": "node --test tests/apiClient.test.mjs",
     "test:e2e": "node --test tests/electronE2e.test.mjs tests/updaterE2e.test.mjs",
     "prebuild:win": "node scripts/generate-build-info.mjs",
-    "build:win": "electron-builder --win --x64",
+    "build:win": "electron-builder --win --x64 --publish never",
     "prebuild:win:nsis": "node scripts/generate-build-info.mjs",
-    "build:win:nsis": "electron-builder --win nsis --x64",
+    "build:win:nsis": "electron-builder --win nsis --x64 --publish never",
     "prebuild:win:portable": "node scripts/generate-build-info.mjs",
-    "build:win:portable": "electron-builder --win portable --x64",
+    "build:win:portable": "electron-builder --win portable --x64 --publish never",
     "prebuild:win:dir": "node scripts/generate-build-info.mjs",
-    "build:win:dir": "electron-builder --win --x64 --dir"
+    "build:win:dir": "electron-builder --win --x64 --dir --publish never"
   },
   "engines": {
     "node": ">=18.0.0"

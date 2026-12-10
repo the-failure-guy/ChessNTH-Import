@@ -1,0 +1,58 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('hdcStudio', {
+  // App & settings
+  getInitState: () => ipcRenderer.invoke('app:get-init-state'),
+  confirmRendererReady: () => ipcRenderer.invoke('app:renderer-ready'),
+  saveConfig: patch => ipcRenderer.invoke('app:save-config', patch),
+
+  // GitHub commit auto-updater
+  getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
+  checkForUpdates: lang => ipcRenderer.invoke('updater:check', { lang }),
+  downloadAndApplyUpdate: opts => ipcRenderer.invoke('updater:download-and-apply', opts || {}),
+  restartToApplyUpdate: lang => ipcRenderer.invoke('updater:restart-to-apply', { lang }),
+  rollbackUpdate: () => ipcRenderer.invoke('updater:rollback'),
+  saveUpdateSettings: payload => ipcRenderer.invoke('updater:save-settings', payload || {}),
+  clearGithubToken: () => ipcRenderer.invoke('updater:clear-token'),
+  onUpdateStatus: callback => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, state) => callback(state);
+    ipcRenderer.on('updater:status', handler);
+    return () => ipcRenderer.removeListener('updater:status', handler);
+  },
+
+  // Auth (Admin-only)
+  pingServer: (serverUrl, lang) => ipcRenderer.invoke('auth:ping', { serverUrl, lang }),
+  login: payload => ipcRenderer.invoke('auth:login', payload),
+  restoreSession: lang => ipcRenderer.invoke('auth:restore', { lang }),
+  logout: lang => ipcRenderer.invoke('auth:logout', { lang }),
+
+  // Exercise library
+  getLibrary: opts => ipcRenderer.invoke('library:get', opts || {}),
+  getLibraryOwners: opts => ipcRenderer.invoke('library:owners', opts || {}),
+  createFolder: payload => ipcRenderer.invoke('library:folder-create', payload),
+  updateFolder: payload => ipcRenderer.invoke('library:folder-update', payload),
+  deleteFolder: payload => ipcRenderer.invoke('library:folder-delete', payload),
+  createExercise: payload => ipcRenderer.invoke('library:exercise-create', payload),
+  updateExercise: payload => ipcRenderer.invoke('library:exercise-update', payload),
+  deleteExercise: payload => ipcRenderer.invoke('library:exercise-delete', payload),
+
+  // Puzzle library
+  getPuzzlesOverview: opts => ipcRenderer.invoke('puzzles:overview', opts || {}),
+  listPuzzles: opts => ipcRenderer.invoke('puzzles:list', opts || {}),
+  getPuzzle: opts => ipcRenderer.invoke('puzzles:get', opts || {}),
+  createPuzzle: payload => ipcRenderer.invoke('puzzles:create', payload),
+  updatePuzzle: payload => ipcRenderer.invoke('puzzles:update', payload),
+  deletePuzzle: payload => ipcRenderer.invoke('puzzles:delete', payload),
+
+  // Admin Stockfish hints
+  getEngineHints: payload => ipcRenderer.invoke('engine:hints', payload),
+
+  // Local drafts & native files
+  getDrafts: () => ipcRenderer.invoke('drafts:get'),
+  saveDrafts: items => ipcRenderer.invoke('drafts:save', items),
+  openTextFile: opts => ipcRenderer.invoke('dialog:open-text', opts || {}),
+  saveTextFile: opts => ipcRenderer.invoke('dialog:save-text', opts || {}),
+});

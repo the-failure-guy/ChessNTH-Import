@@ -1,0 +1,120 @@
+name: Build & Release Windows Auto-Update
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-win-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit & updater tests
+        run: npm run test:unit
+
+      - name: Build Windows Setup & Portable (.exe) with commit metadata
+        shell: pwsh
+        run: |
+          $env:BUILD_COMMIT_MESSAGE = (git log -1 --pretty=%s)
+          $env:BUILD_COMMIT_DATE = (git log -1 --pretty=%cI)
+          npm run build:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content src/shared/build-info.json
+
+      - name: Generate update-manifest.json with SHA-256 checksums
+        shell: pwsh
+        env:
+          RELEASE_TAG: latest
+        run: |
+          node scripts/generate-update-manifest.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish rolling latest GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $manifest = Get-Content dist/update-manifest.json -Raw | ConvertFrom-Json
+          $shortSha = $manifest.shortSha
+          $commitMsg = $manifest.commitMessage
+          $version = $manifest.version
+          $title = "HuuDuyChess Studio v$version ($shortSha)"
+
+          $notesLines = @(
+            "Automated Windows build for commit ``$($manifest.commitSha)`` on branch ``$($manifest.branch)``.",
+            "",
+            "**Commit:** $commitMsg",
+            "**Built at:** $($manifest.builtAt)",
+            ""
+          )
+          if ($manifest.assets.nsis) {
+            $notesLines += "- **Setup Installer:** ``$($manifest.assets.nsis.name)`` (SHA-256: ``$($manifest.assets.nsis.sha256)``)"
+          }
+          if ($manifest.assets.portable) {
+            $notesLines += "- **Portable App:** ``$($manifest.assets.portable.name)`` (SHA-256: ``$($manifest.assets.portable.sha256)``)"
+          }
+          $notesFile = "dist/release-notes.md"
+          Set-Content -Path $notesFile -Value ($notesLines -join "`n") -Encoding UTF8
+
+          # Upload .exe binaries FIRST and update-manifest.json LAST so clients never download
+          # a new manifest pointing to an older .exe still being replaced.
+          $exeFiles = @()
+          if (Test-Path "dist/HuuDuyChess-Studio-Setup-latest-x64.exe") {
+            $exeFiles += "dist/HuuDuyChess-Studio-Setup-latest-x64.exe"
+          }
+          if (Test-Path "dist/HuuDuyChess-Studio-Portable-latest-x64.exe") {
+            $exeFiles += "dist/HuuDuyChess-Studio-Portable-latest-x64.exe"
+          }
+          if ($exeFiles.Count -eq 0) {
+            throw "No Windows .exe release artifacts found in dist/"
+          }
+
+          # Recreate rolling 'latest' tag pointing to this exact commit so update checks stay in sync
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest ${{ github.sha }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git push origin refs/tags/latest --force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $releaseExists = $false
+          try {
+            gh release view latest *> $null
+            if ($LASTEXITCODE -eq 0) { $releaseExists = $true }
+          } catch {
+            $releaseExists = $false
+          }
+
+          if ($releaseExists) {
+            gh release upload latest @exeFiles --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release upload latest "dist/update-manifest.json" --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit latest --title $title --notes-file $notesFile --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            $allFiles = $exeFiles + @("dist/update-manifest.json")
+            gh release create latest @allFiles --title $title --notes-file $notesFile --target ${{ github.sha }} --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

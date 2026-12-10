@@ -1,0 +1,88 @@
+{
+  "name": "huuduychess-studio",
+  "version": "1.0.0",
+  "description": "HuuDuyChess Admin Studio - Windows desktop app for creating board simulation exercises & puzzles and uploading them to HuuDuyChess web repository",
+  "type": "module",
+  "main": "src/main/main.cjs",
+  "author": "HuuDuyChess",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/the-failure-guy/ChessNTH-Import.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build:info": "node scripts/generate-build-info.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "test:unit": "node --test tests/chessLogic.test.mjs tests/storage.test.mjs tests/updater.test.mjs",
+    "test:integration": "node --test tests/apiClient.test.mjs",
+    "test:e2e": "node --test tests/electronE2e.test.mjs tests/updaterE2e.test.mjs",
+    "prebuild:win": "node scripts/generate-build-info.mjs",
+    "build:win": "electron-builder --win --x64",
+    "prebuild:win:nsis": "node scripts/generate-build-info.mjs",
+    "build:win:nsis": "electron-builder --win nsis --x64",
+    "prebuild:win:portable": "node scripts/generate-build-info.mjs",
+    "build:win:portable": "electron-builder --win portable --x64",
+    "prebuild:win:dir": "node scripts/generate-build-info.mjs",
+    "build:win:dir": "electron-builder --win --x64 --dir"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "devDependencies": {
+    "electron": "^35.7.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "vn.huuduychess.studio",
+    "productName": "HuuDuyChess Studio",
+    "copyright": "Copyright © HuuDuyChess",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "vendor/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "HuuDuyChess Studio",
+      "artifactName": "HuuDuyChess-Studio-Setup-${version}-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "HuuDuyChess-Studio-Portable-${version}-x64.${ext}"
+    },
+    "linux": {
+      "icon": "assets/icon.png",
+      "target": [
+        "AppImage"
+      ],
+      "category": "Education"
+    }
+  }
+}

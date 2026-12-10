@@ -1,0 +1,464 @@
+/**
+ * Local Drafts & Batch Upload Queue Panel:
+ * - Stores unsent exercises and puzzles locally on disk (via Electron userData)
+ * - Supports bulk import from pipe-delimited FEN lines, Lichess CSV, or JSON
+ * - Pushes all pending items to ChessNTH web repository sequentially with progress
+ */
+import { parseBatchImport, validateExerciseDraft, validatePuzzleDraft } from '../shared/chessLogic.mjs';
+import { getLang, pick, tr } from '../shared/i18n.mjs';
+import { PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
+import {
+  ICONS,
+  buildFolderOptions,
+  confirmModal,
+  escapeHtml,
+  getFolderPathLabel,
+  openModal,
+  renderMiniBoardHtml,
+  showToast,
+} from './uiUtils.js';
+
+export function createQueuePanel({
+  getDrafts,
+  setDrafts,
+  getLibraryState,
+  onEditDraftInStudio,
+  onAfterPush,
+  onSessionExpired,
+}) {
+  let rootEl = null;
+  let pushing = false;
+  let progressDone = 0;
+  let progressTotal = 0;
+
+  async function pushOneItem(item) {
+    if (item.kind === 'puzzle') {
+      const checked = validatePuzzleDraft(item, getLang());
+      if (!checked.ok) return { ok: false, error: checked.error };
+      const res = item.editingId
+        ? await window.hdcStudio.updatePuzzle({ puzzleId: item.editingId, payload: checked.payload, lang: getLang() })
+        : await window.hdcStudio.createPuzzle({ payload: checked.payload, lang: getLang() });
+      return res;
+    }
+    const checked = validateExerciseDraft(item, getLang());
+    if (!checked.ok) return { ok: false, error: checked.error };
+    const res = item.editingId
+      ? await window.hdcStudio.updateExercise({
+          owner: item.owner || '',
+          exerciseId: item.editingId,
+          payload: checked.payload,
+          lang: getLang(),
+        })
+      : await window.hdcStudio.createExercise({
+          owner: item.owner || '',
+          payload: checked.payload,
+          lang: getLang(),
+        });
+    return res;
+  }
+
+  async function pushSingleById(draftId) {
+    if (pushing) return;
+    const list = getDrafts().map(d => ({ ...d }));
+    const idx = list.findIndex(d => d.draftId === draftId);
+    if (idx === -1) return;
+    pushing = true;
+    progressDone = 0;
+    progressTotal = 1;
+    list[idx].status = 'uploading';
+    list[idx].error = '';
+    await setDrafts(list);
+    render();
+
+    const res = await pushOneItem(list[idx]);
+    pushing = false;
+    progressDone = 1;
+    if (!res.ok) {
+      if (res.status === 401) {
+        onSessionExpired?.(res.error);
+        return;
+      }
+      list[idx].status = 'error';
+      list[idx].error = res.error;
+      await setDrafts(list);
+      showToast(res.error, 'danger');
+      render();
+      return;
+    }
+    list[idx].status = 'uploaded';
+    list[idx].remoteId = res.exercise?.id || res.puzzle?.id || list[idx].editingId || '';
+    list[idx].uploadedAt = new Date().toISOString();
+    await setDrafts(list);
+    showToast(tr('Đã đẩy mục lên kho web thành công!', 'Uploaded item to web repository!'), 'success');
+    await onAfterPush?.(list[idx].kind, list[idx].owner || '');
+    render();
+  }
+
+  async function pushAllPending() {
+    if (pushing) return;
+    const list = getDrafts().map(d => ({ ...d }));
+    const targets = list.filter(d => d.status !== 'uploaded');
+    if (!targets.length) {
+      showToast(tr('Không có mục nào đang chờ đẩy.', 'No pending items to upload.'), 'info');
+      return;
+    }
+    pushing = true;
+    progressDone = 0;
+    progressTotal = targets.length;
+    render();
+
+    let okCount = 0;
+    let failCount = 0;
+    let touchedEx = false;
+    let touchedPz = false;
+
+    for (const item of targets) {
+      item.status = 'uploading';
+      item.error = '';
+      render();
+      const res = await pushOneItem(item);
+      progressDone += 1;
+      if (!res.ok) {
+        if (res.status === 401) {
+          pushing = false;
+          await setDrafts(list);
+          onSessionExpired?.(res.error);
+          return;
+        }
+        item.status = 'error';
+        item.error = res.error;
+        failCount += 1;
+      } else {
+        item.status = 'uploaded';
+        item.remoteId = res.exercise?.id || res.puzzle?.id || item.editingId || '';
+        item.uploadedAt = new Date().toISOString();
+        okCount += 1;
+        if (item.kind === 'puzzle') touchedPz = true;
+        else touchedEx = true;
+      }
+      await setDrafts(list);
+      render();
+    }
+
+    pushing = false;
+    if (touchedEx) await onAfterPush?.('exercise');
+    if (touchedPz) await onAfterPush?.('puzzle');
+    showToast(
+      failCount === 0
+        ? tr(`Đã đẩy thành công ${okCount}/${targets.length} mục lên kho web!`, `Successfully uploaded ${okCount}/${targets.length} items!`)
+        : tr(`Đẩy xong: ${okCount} thành công, ${failCount} lỗi.`, `Upload finished: ${okCount} succeeded, ${failCount} failed.`),
+      failCount === 0 ? 'success' : 'warning',
+      4500,
+    );
+    render();
+  }
+
+  function openBatchImportModal() {
+    const libState = getLibraryState();
+    const currentOwner = libState.owner || '';
+    const ownerObj = currentOwner ? (libState.owners || []).find(o => o.id === currentOwner) : null;
+    const ownerLabel = ownerObj ? `${ownerObj.fullName || ownerObj.username} (@${ownerObj.username})` : tr('Kho chung (Quản trị viên)', 'Shared Admin Library');
+    const folders = buildFolderOptions(libState.library?.folders || []);
+    openModal({
+      title: tr('Nhập hàng loạt vào Hàng đợi', 'Batch Import into Upload Queue'),
+      width: 680,
+      bodyHtml: `
+        <div class="field-row">
+          <div class="field-group">
+            <label class="field-label" for="batch-kind">${escapeHtml(tr('Loại dữ liệu mặc định:', 'Default item type:'))}</label>
+            <select id="batch-kind" class="select">
+              <option value="exercise">${escapeHtml(tr('Bài tập mô phỏng (Kho bài tập)', 'Simulation Exercise (Exercise Library)'))}</option>
+              <option value="puzzle">${escapeHtml(tr('Câu đố (Kho câu đố)', 'Puzzle (Puzzle Library)'))}</option>
+            </select>
+          </div>
+          <div class="field-group" id="batch-folder-wrap">
+            <label class="field-label" for="batch-folder">${escapeHtml(tr('Thư mục đích:', 'Target folder:'))} <span style="font-weight:400;color:var(--text-muted);">(${escapeHtml(ownerLabel)})</span></label>
+            <select id="batch-folder" class="select">
+              <option value="">${escapeHtml(tr('-- Thư mục gốc --', '-- Root folder --'))}</option>
+              ${folders.map(f => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+            <label class="field-label" style="margin:0;" for="batch-textarea">${escapeHtml(tr('Dán dữ liệu hoặc mở file (.txt, .csv, .json):', 'Paste data or open file (.txt, .csv, .json):'))}</label>
+            <button type="button" class="btn btn-xs btn-outline" id="batch-open-file">${escapeHtml(tr('Mở file từ máy tính', 'Open file from disk'))}</button>
+          </div>
+          <textarea id="batch-textarea" class="textarea mono" rows="8" placeholder=""></textarea>
+          <div class="field-hint" id="batch-format-hint"></div>
+        </div>
+        <div id="batch-error" class="banner banner-danger" style="display:none;"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="batch-cancel">${escapeHtml(tr('Hủy', 'Cancel'))}</button>
+          <button type="button" class="btn btn-primary" id="batch-confirm">${escapeHtml(tr('Thêm vào Hàng đợi', 'Add to Queue'))}</button>
+        </div>
+      `,
+      onMount: (body, close) => {
+        const kindSel = body.querySelector('#batch-kind');
+        const folderSel = body.querySelector('#batch-folder');
+        const folderWrap = body.querySelector('#batch-folder-wrap');
+        const textarea = body.querySelector('#batch-textarea');
+        const hint = body.querySelector('#batch-format-hint');
+        const errEl = body.querySelector('#batch-error');
+
+        const syncHint = () => {
+          const isPz = kindSel.value === 'puzzle';
+          folderWrap.style.display = isPz ? 'none' : '';
+          if (isPz) {
+            textarea.placeholder = '6k1/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1 | g8f8 a1a8 | 1200 | mateIn1 backRankMate';
+            hint.textContent = tr(
+              'Mỗi dòng 1 câu đố: "FEN | Chuỗi UCI | Elo | Chủ đề" (hoặc dán thẳng Lichess CSV / JSON array).',
+              'One puzzle per line: "FEN | UCI moves | Elo | Themes" (or Lichess CSV / JSON array).',
+            );
+          } else {
+            textarea.placeholder = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1 | Chiếu hết hàng cuối | Ra8# | 1 | strict';
+            hint.textContent = tr(
+              'Mỗi dòng 1 bài tập: "FEN | Tên bài | Diễn biến | Giới hạn nước | strict" (hoặc JSON array).',
+              'One exercise per line: "FEN | Title | Moves | MaxMoves | strict" (or JSON array).',
+            );
+          }
+        };
+        syncHint();
+        kindSel.addEventListener('change', syncHint);
+
+        body.querySelector('#batch-open-file').addEventListener('click', async () => {
+          const res = await window.hdcStudio.openTextFile({
+            title: tr('Mở file danh sách', 'Open batch file'),
+          });
+          if (!res.ok) {
+            showToast(res.error, 'danger');
+            return;
+          }
+          if (!res.canceled) textarea.value = res.content;
+        });
+
+        body.querySelector('#batch-cancel').addEventListener('click', close);
+        body.querySelector('#batch-confirm').addEventListener('click', async () => {
+          errEl.style.display = 'none';
+          const parsed = parseBatchImport(textarea.value, kindSel.value, getLang());
+          if (!parsed.ok) {
+            errEl.textContent = parsed.errors[0] || tr('Không đọc được mục nào.', 'No valid items parsed.');
+            errEl.style.display = 'block';
+            return;
+          }
+          const folderId = folderSel.value || '';
+          const now = Date.now();
+          const added = parsed.items.map((raw, i) => ({
+            ...raw,
+            draftId: `draft_${now}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+            owner: raw.kind === 'exercise' ? (raw.owner ?? currentOwner) : '',
+            folderId: raw.kind === 'exercise' ? (raw.folderId ?? folderId) : '',
+            status: 'pending',
+            remoteId: '',
+            uploadedAt: '',
+            error: '',
+            createdAt: new Date().toISOString(),
+          }));
+          const next = [...getDrafts(), ...added];
+          await setDrafts(next);
+          close();
+          showToast(
+            tr(
+              `Đã thêm ${added.length} mục vào Hàng đợi${parsed.errors.length ? ` (bỏ qua ${parsed.errors.length} dòng lỗi)` : ''}.`,
+              `Added ${added.length} item(s) to Queue${parsed.errors.length ? ` (${parsed.errors.length} invalid lines skipped)` : ''}.`,
+            ),
+            parsed.errors.length ? 'warning' : 'success',
+          );
+          render();
+        });
+      },
+    });
+  }
+
+  async function exportDraftsJson() {
+    const items = getDrafts();
+    if (!items.length) {
+      showToast(tr('Hàng đợi đang trống.', 'Queue is empty.'), 'info');
+      return;
+    }
+    const res = await window.hdcStudio.saveTextFile({
+      title: tr('Xuất danh sách nháp (.json)', 'Export Drafts (.json)'),
+      defaultPath: `huuduychess-drafts-${new Date().toISOString().slice(0, 10)}.json`,
+      content: JSON.stringify(items, null, 2),
+    });
+    if (!res.ok) {
+      showToast(res.error, 'danger');
+      return;
+    }
+    if (!res.canceled) {
+      showToast(tr(`Đã xuất file ${res.fileName}.`, `Exported ${res.fileName}.`), 'success');
+    }
+  }
+
+  function render() {
+    if (!rootEl) return;
+    const list = getDrafts();
+    const folders = getLibraryState().library?.folders || [];
+    const pendingCount = list.filter(i => i.status !== 'uploaded').length;
+    const uploadedCount = list.filter(i => i.status === 'uploaded').length;
+
+    rootEl.innerHTML = `
+      <div class="page-shell">
+        <div class="toolbar-bar">
+          <div class="toolbar-group">
+            <strong>${escapeHtml(tr('Hàng đợi tải lên & Bản nháp nội bộ', 'Upload Queue & Local Drafts'))}</strong>
+            <span class="badge badge-primary">${escapeHtml(tr(`${pendingCount} chờ đẩy`, `${pendingCount} pending`))}</span>
+            <span class="badge badge-success">${escapeHtml(tr(`${uploadedCount} đã đẩy`, `${uploadedCount} uploaded`))}</span>
+          </div>
+          <div class="toolbar-group">
+            <button type="button" class="btn btn-sm btn-outline" id="q-batch-import" ${pushing ? 'disabled' : ''}>${ICONS.file} ${escapeHtml(tr('Nhập hàng loạt (FEN / CSV / JSON)', 'Batch Import (FEN / CSV / JSON)'))}</button>
+            <button type="button" class="btn btn-sm btn-outline" id="q-export-json" ${pushing || !list.length ? 'disabled' : ''}>${escapeHtml(tr('Xuất JSON', 'Export JSON'))}</button>
+            ${
+              uploadedCount > 0
+                ? `<button type="button" class="btn btn-sm btn-outline" id="q-clear-done" ${pushing ? 'disabled' : ''}>${escapeHtml(tr('Dọn mục đã đẩy', 'Clear Uploaded'))}</button>`
+                : ''
+            }
+            <button type="button" class="btn btn-sm btn-primary" id="q-push-all" ${pushing || pendingCount === 0 ? 'disabled' : ''}>
+              ${ICONS.upload} ${escapeHtml(pushing ? tr(`Đang đẩy ${progressDone}/${progressTotal}...`, `Uploading ${progressDone}/${progressTotal}...`) : tr(`Đẩy tất cả (${pendingCount}) lên Web`, `Upload All (${pendingCount}) to Web`))}
+            </button>
+          </div>
+        </div>
+
+        ${
+          pushing && progressTotal > 0
+            ? `
+              <div class="banner banner-info" style="margin:0;">
+                <div>${escapeHtml(tr(`Đang tải lên kho web: ${progressDone}/${progressTotal}`, `Uploading to web repository: ${progressDone}/${progressTotal}`))}</div>
+                <div class="progress-track"><div class="progress-fill" style="width:${Math.round((progressDone / progressTotal) * 100)}%;"></div></div>
+              </div>
+            `
+            : ''
+        }
+
+        <div class="panel-card" style="flex:1;">
+          <div class="panel-scroll">
+            ${
+              list.length === 0
+                ? `<div class="empty-state">${escapeHtml(
+                    tr(
+                      'Chưa có bài tập hoặc câu đố nào trong Hàng đợi. Bạn có thể bấm "Lưu vào Hàng đợi" từ Studio hoặc dùng "Nhập hàng loạt".',
+                      'No drafts in queue yet. Click "Add to Queue" in the Studio or use "Batch Import".',
+                    ),
+                  )}</div>`
+                : `<div class="item-list">
+                    ${list
+                      .map(item => {
+                        const isPz = item.kind === 'puzzle';
+                        const pzMoves = isPz
+                          ? Array.isArray(item.moves)
+                            ? item.moves
+                            : String(item.moves || '')
+                                .trim()
+                                .split(/[\s,]+/)
+                                .filter(Boolean)
+                          : [];
+                        const pzThemes = isPz
+                          ? Array.isArray(item.themes)
+                            ? item.themes
+                            : String(item.themes || '')
+                                .trim()
+                                .split(/[\s,]+/)
+                                .filter(Boolean)
+                          : [];
+                        const check = isPz ? validatePuzzleDraft(item, getLang()) : validateExerciseDraft(item, getLang());
+                        const firstOppMove = isPz ? pzMoves[0] || '' : '';
+                        const title = isPz
+                          ? `${tr('Câu đố', 'Puzzle')} · Elo ${item.rating || 1500}`
+                          : item.titleVi || tr('(Chưa đặt tên)', '(Untitled)');
+                        const sub = isPz
+                          ? `${pzMoves.join(' ')} · ${pzThemes.map(t => (PUZZLE_THEMES[t] ? pick(PUZZLE_THEMES[t].name) : t)).join(', ')}`
+                          : `${getFolderPathLabel(folders, item.folderId)} · ${item.acceptedMoves || tr('Stockfish tự tính', 'Auto Stockfish')}${item.maxMoves ? ` · ${item.maxMoves} ${tr('nước', 'moves')}` : ''}`;
+                        const statusBadge =
+                          item.status === 'uploaded'
+                            ? `<span class="badge badge-success">${escapeHtml(tr('Đã đẩy', 'Uploaded'))}${item.remoteId ? ` #${escapeHtml(item.remoteId)}` : ''}</span>`
+                            : item.status === 'uploading'
+                              ? `<span class="badge badge-primary">${escapeHtml(tr('Đang đẩy...', 'Uploading...'))}</span>`
+                              : item.status === 'error'
+                                ? `<span class="badge badge-danger">${escapeHtml(tr('Lỗi', 'Error'))}</span>`
+                                : !check.ok
+                                  ? `<span class="badge badge-warning">${escapeHtml(tr('Thiếu thông tin', 'Incomplete'))}</span>`
+                                  : `<span class="badge badge-neutral">${escapeHtml(tr('Chờ đẩy', 'Pending'))}</span>`;
+                        return `
+                          <div class="item-row">
+                            <div class="item-row-main">
+                              ${renderMiniBoardHtml(item.fen, { afterFirstMove: firstOppMove })}
+                              <div class="item-row-text">
+                                <div class="item-row-title">
+                                  <span class="badge ${isPz ? 'badge-success' : 'badge-primary'}">${escapeHtml(isPz ? tr('Câu đố', 'Puzzle') : tr('Bài tập', 'Exercise'))}</span>
+                                  <span>${escapeHtml(title)}</span>
+                                  ${statusBadge}
+                                </div>
+                                <div class="item-row-meta">${escapeHtml(sub)}</div>
+                                ${
+                                  item.error
+                                    ? `<div class="item-row-meta" style="color:var(--danger);font-weight:600;">${escapeHtml(item.error)}</div>`
+                                    : !check.ok
+                                      ? `<div class="item-row-meta" style="color:var(--warning);">${escapeHtml(check.error)}</div>`
+                                      : ''
+                                }
+                              </div>
+                            </div>
+                            <div class="item-row-actions">
+                              <button type="button" class="btn btn-xs btn-outline" data-q-edit="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.edit} ${escapeHtml(tr('Sửa', 'Edit'))}</button>
+                              ${
+                                item.status !== 'uploaded'
+                                  ? `<button type="button" class="btn btn-xs btn-primary" data-q-push="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.upload} ${escapeHtml(tr('Đẩy', 'Push'))}</button>`
+                                  : ''
+                              }
+                              <button type="button" class="btn btn-xs btn-outline" data-q-delete="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.trash}</button>
+                            </div>
+                          </div>
+                        `;
+                      })
+                      .join('')}
+                  </div>`
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    rootEl.querySelector('#q-batch-import')?.addEventListener('click', openBatchImportModal);
+    rootEl.querySelector('#q-export-json')?.addEventListener('click', exportDraftsJson);
+    rootEl.querySelector('#q-push-all')?.addEventListener('click', pushAllPending);
+    rootEl.querySelector('#q-clear-done')?.addEventListener('click', async () => {
+      await setDrafts(getDrafts().filter(i => i.status !== 'uploaded'));
+      render();
+    });
+    rootEl.querySelectorAll('[data-q-edit]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = getDrafts().find(d => d.draftId === btn.dataset.qEdit);
+        if (item) onEditDraftInStudio?.(item);
+      });
+    });
+    rootEl.querySelectorAll('[data-q-push]').forEach(btn => {
+      btn.addEventListener('click', () => pushSingleById(btn.dataset.qPush));
+    });
+    rootEl.querySelectorAll('[data-q-delete]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ok = await confirmModal({
+          title: tr('Xóa bản nháp?', 'Delete draft?'),
+          message: tr('Bạn có chắc muốn xóa mục này khỏi Hàng đợi nội bộ?', 'Remove this item from the local upload queue?'),
+          confirmLabel: tr('Xóa', 'Delete'),
+          danger: true,
+        });
+        if (!ok) return;
+        await setDrafts(getDrafts().filter(d => d.draftId !== btn.dataset.qDelete));
+        render();
+      });
+    });
+  }
+
+  return {
+    mount(el) {
+      rootEl = el;
+      render();
+    },
+    unmount() {
+      rootEl = null;
+    },
+    refresh() {
+      render();
+    },
+  };
+}

@@ -277,3 +277,27 @@ test('Batch import parses pipe-delimited lines, Lichess CSV, and JSON arrays', (
 
   assert.equal(parseBatchImport('{bad json').ok, false);
 });
+
+test('Vietnamese piece letters: read as input, shown as on the website', async () => {
+  const { convertVietnameseMoveToSan, validateExerciseDraft } = await import('../src/shared/chessLogic.mjs');
+  const { localizeSan, setNotation, setLang } = await import('../src/shared/i18n.mjs');
+  // one capital letter + square: "Ma4" is knight a4, "Xe4" rook e4 (not "Mã"/"Xe" + a digit)
+  const cases = { Ma4: 'Na4', Xe4: 'Re4', 'Txe5+': 'Bxe5+', Hh5: 'Qh5', Vf8: 'Kf8', Mbd7: 'Nbd7', 'e8=H': 'e8=Q', 'exd8=M#': 'exd8=N#', 'Xe e4': 'Re4', 'Mã f3': 'Nf3', h5: 'h5', 'O-O': 'O-O', Nf3: 'Nf3' };
+  for (const [vi, en] of Object.entries(cases)) assert.equal(convertVietnameseMoveToSan(vi), en, vi);
+  // typed in Vietnamese, stored in English like the website
+  const ex = validateExerciseDraft({ fen: '6k1/4pppp/8/8/8/8/1R3PPP/R5K1 w - - 0 1', titleVi: 't', acceptedMoves: 'Xa8#, Xb8#', playMode: 'stockfish', goal: 'check' }, 'vi');
+  assert.equal(ex.payload.acceptedMoves, 'Ra8#, Rb8#');
+  // display: V H X T M in Vietnamese, unchanged in English; squares, castling and pawns untouched
+  setLang('vi');
+  setNotation('');
+  assert.equal(localizeSan('1. Nf3 d5 2. Bxe5+ Kf8 3. e8=Q O-O Rb8#'), '1. Mf3 d5 2. Txe5+ Vf8 3. e8=H O-O Xb8#');
+  setNotation('en');
+  assert.equal(localizeSan('Nf3'), 'Nf3');
+  setNotation('');
+  setLang('en');
+  assert.equal(localizeSan('Nf3'), 'Nf3');
+  setNotation('vi');
+  assert.equal(localizeSan('Qh5'), 'Hh5');
+  setNotation('');
+  setLang('vi');
+});

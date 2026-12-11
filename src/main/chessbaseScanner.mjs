@@ -96,6 +96,44 @@ function isSkipped(dirPath, name, platform) {
   return false;
 }
 
+// Folders whose databases ChessBase does not list: program files, its own temporary and
+// settings data, the recycle bin. Compared lower-case against every folder of the path.
+const HIDDEN_DIR_NAMES = new Set([
+  'appdata',
+  'temp',
+  'tmp',
+  'program files',
+  'program files (x86)',
+  'programdata',
+  'windows',
+  '$recycle.bin',
+  'recycler',
+  'trash',
+  '.trash',
+  '.local',
+  '.wine',
+]);
+
+/**
+ * Why a found file is not one of the databases ChessBase shows ('' = it is):
+ * 'archive' (.cbv / .cbz to unpack), 'incomplete' (no .cbg next to the .cbh), 'empty' (no games),
+ * 'system' (in program, temporary or settings folders: ChessBase's own working files).
+ */
+export function chessBaseHiddenReason(item, platform = process.platform, root = '') {
+  if (!item) return 'system';
+  if (item.kind === 'archive') return 'archive';
+  if (item.complete === false) return 'incomplete';
+  if (item.kind === 'cbh' && !item.games) return 'empty';
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const dir = String(item.dir || p.dirname(String(item.path || '')));
+  // only the folders below the scanned drive count (a test or chosen folder may itself be in /tmp)
+  const rel = root ? p.relative(root, dir) : dir;
+  const dirs = rel.split(/[\\/]+/).filter(Boolean).map(x => x.toLowerCase());
+  if (dirs.some(d => HIDDEN_DIR_NAMES.has(d))) return 'system';
+  if (platform !== 'win32' && (root === '/' || !root) && ['var', 'opt'].includes(dirs[0])) return 'system';
+  return '';
+}
+
 /** Approximate game count from the .cbh size: one 46-byte record per game after the header record. */
 export function estimateChessBaseGames(cbhBytes) {
   return Math.max(0, Math.floor(Number(cbhBytes || 0) / CBH_RECORD_BYTES) - 1);
@@ -103,7 +141,8 @@ export function estimateChessBaseGames(cbhBytes) {
 
 /**
  * Scans `roots` for ChessBase databases.
- * onFound(entry) gets { path, name, dir, kind: 'cbh' | 'archive', size, games, modifiedAt, complete }
+ * onFound(entry) gets { path, name, dir, kind: 'cbh' | 'archive', size, games, modifiedAt, complete, hidden }
+ * (hidden: chessBaseHiddenReason, '' for the databases ChessBase lists)
  * as each one is found; onProgress({ dir, scannedDirs, found }) is called at most every 150 ms.
  * Resolves { items, scannedDirs, canceled }.
  */
@@ -117,7 +156,7 @@ export async function scanForChessBase({
   workers = 6,
 } = {}) {
   const items = [];
-  const queue = roots.map(dir => ({ dir, depth: 0 }));
+  const queue = roots.map(dir => ({ dir, depth: 0, root: dir }));
   const seenRoots = new Set();
   let scannedDirs = 0;
   let lastProgress = 0;
@@ -130,7 +169,7 @@ export async function scanForChessBase({
     onProgress({ dir, scannedDirs, found: items.length });
   };
 
-  async function visit({ dir, depth }) {
+  async function visit({ dir, depth, root }) {
     let entries;
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
@@ -145,7 +184,7 @@ export async function scanForChessBase({
       if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (depth < maxDepth && !isSkipped(full, entry.name, platform)) queue.push({ dir: full, depth: depth + 1 });
+        if (depth < maxDepth && !isSkipped(full, entry.name, platform)) queue.push({ dir: full, depth: depth + 1, root });
         continue;
       }
       if (!entry.isFile()) continue;
@@ -168,6 +207,7 @@ export async function scanForChessBase({
         modifiedAt: stat.mtime.toISOString(),
         complete: ext === '.cbh' ? lowerNames.has(`${base.toLowerCase()}.cbg`) : true,
       };
+      item.hidden = chessBaseHiddenReason(item, platform, root);
       items.push(item);
       onFound?.(item);
     }

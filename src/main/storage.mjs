@@ -11,6 +11,7 @@ const DEFAULT_CONFIG = {
   lang: 'vi',
   theme: 'light',
   boardTheme: 'blue',
+  notation: '', // move letters: 'vi' (V H X T M), 'en' (K Q R B N), '' = follow the language
   rememberSession: true,
   githubRepo: 'the-failure-guy/ChessNTH-Import',
   githubBranch: 'main',
@@ -100,6 +101,7 @@ export function createStorage(
       lang: saved.lang === 'en' ? 'en' : 'vi',
       theme: saved.theme === 'dark' ? 'dark' : 'light',
       boardTheme: saved.boardTheme === 'brown' ? 'brown' : 'blue',
+      notation: saved.notation === 'vi' || saved.notation === 'en' ? saved.notation : '',
       rememberSession: saved.rememberSession !== false,
       recentServers: recent.length ? recent : [...DEFAULT_CONFIG.recentServers],
       githubRepo,

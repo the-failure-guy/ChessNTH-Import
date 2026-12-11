@@ -4,11 +4,13 @@
  * and upload directly to ChessNTH's Exercise Library (/api/library/exercises).
  */
 import { formatSanLine, parseMoveText, validateExerciseDraft } from '../shared/chessLogic.mjs';
-import { getLang, tr } from '../shared/i18n.mjs';
+import { getLang, localizeSan, tr } from '../shared/i18n.mjs';
+import { chooseExerciseDestination } from './pushDestinationModal.js';
 import { ICONS, buildFolderOptions, escapeHtml, promptInputModal, showToast } from './uiUtils.js';
 
 export function createExercisePanel({
   getBoardState,
+  onOpenFromLibrary,
   setBoardMoves,
   getLibraryState,
   onRefreshLibrary,
@@ -83,7 +85,7 @@ export function createExercisePanel({
       titleVi: ex.question?.vi || ex.titleVi || ex.questionVi || '',
       titleEn: ex.question?.en || ex.titleEn || ex.questionEn || '',
       playMode: ex.playMode === 'two_players' ? 'two_players' : 'stockfish',
-      manualMovesText: movesText,
+      manualMovesText: localizeSan(movesText),
       movesDirtyManually: Boolean(movesText.trim() && !hasBoardLine),
       strictLine: Boolean(ex.strictLine),
       goal: ex.maxMoves ? 'moves' : 'check',
@@ -99,7 +101,7 @@ export function createExercisePanel({
   function syncFromBoard() {
     const board = getBoardState();
     if (!state.movesDirtyManually || board.recordedMoves.length > 0) {
-      state.manualMovesText = board.recordedMoves.length > 0 ? formatSanLine(board.startFen, board.recordedMoves) : '';
+      state.manualMovesText = board.recordedMoves.length > 0 ? localizeSan(formatSanLine(board.startFen, board.recordedMoves)) : '';
       state.movesDirtyManually = false;
     }
     const playerMoves = Math.ceil(board.recordedMoves.length / 2);
@@ -137,6 +139,27 @@ export function createExercisePanel({
 
   async function handlePush() {
     errorMsg = '';
+    const firstCheck = validateExerciseDraft(buildDraftObject(), getLang());
+    if (!firstCheck.ok) {
+      errorMsg = firstCheck.error;
+      render();
+      return;
+    }
+    // where it goes: a folder of the chosen library, or a new folder made right there
+    const dest = await chooseExerciseDestination({
+      exerciseCount: 1,
+      updateCount: state.editingId ? 1 : 0,
+      owners: getLibraryState().owners || [],
+      owner: activeOwner(),
+      folderId: state.folderId || '',
+      lockOwner: Boolean(state.editingId),
+      onLibraryChanged: async (owner, library) => {
+        if (owner === activeOwner()) await onRefreshLibrary?.(owner, library);
+      },
+    });
+    if (!dest) return;
+    if (dest.owner !== activeOwner()) await onRefreshLibrary?.(dest.owner);
+    state.folderId = dest.folderId;
     const owner = activeOwner();
     const draft = buildDraftObject();
     const checked = validateExerciseDraft(draft, getLang());
@@ -259,11 +282,14 @@ export function createExercisePanel({
           <h2 class="panel-title">
             ${escapeHtml(state.editingId ? tr('Sửa Bài Tập Mô Phỏng (Trên Web)', 'Edit Simulation Exercise (On Web)') : tr('Thông tin Bài Tập Mô Phỏng', 'Simulation Exercise Details'))}
           </h2>
-          ${
-            state.editingId
-              ? `<button type="button" class="btn btn-xs btn-outline" id="ex-new-mode">${escapeHtml(tr('+ Tạo bài mới', '+ New Exercise'))}</button>`
-              : ''
-          }
+          <div class="panel-header-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="ex-open-library">${escapeHtml(tr('Mở từ kho web', 'Open from web library'))}</button>
+            ${
+              state.editingId
+                ? `<button type="button" class="btn btn-sm btn-outline" id="ex-new-mode">${escapeHtml(tr('+ Tạo bài mới', '+ New Exercise'))}</button>`
+                : ''
+            }
+          </div>
         </div>
         <div class="panel-scroll">
           ${
@@ -379,6 +405,7 @@ export function createExercisePanel({
     `;
 
     // Bind events
+    rootEl.querySelector('#ex-open-library')?.addEventListener('click', () => onOpenFromLibrary?.());
     rootEl.querySelector('#ex-new-mode')?.addEventListener('click', () => {
       resetForm({ keepFolder: true });
       onResetStudio?.();

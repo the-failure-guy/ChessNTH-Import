@@ -11,7 +11,7 @@ import {
   validatePositionFen,
   validatePuzzleDraft,
 } from '../shared/chessLogic.mjs';
-import { getLang, pick, tr } from '../shared/i18n.mjs';
+import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { EDITABLE_THEME_CATEGORIES, PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
 import { ICONS, escapeHtml, showToast } from './uiUtils.js';
 
@@ -25,6 +25,7 @@ const ELO_PRESETS = [
 
 export function createPuzzlePanel({
   getBoardState,
+  onOpenFromLibrary,
   setBoardMoves,
   onRefreshPuzzles,
   onAddToQueue,
@@ -184,7 +185,7 @@ export function createPuzzlePanel({
     const hasText = Boolean(String(rawMoves || '').trim());
     const replay = hasText ? parsePuzzleMovesLine(startFen, rawMoves, getLang(), { allowEnd: true }) : { ok: true, steps: [], ucis: [] };
     const solverSide = fenCheck.ok ? (fenCheck.turn === 'white' ? tr('Quân Đen', 'Black') : tr('Quân Trắng', 'White')) : '—';
-    const oppMoveSan = replay.ok && replay.steps[0] ? replay.steps[0].san : '—';
+    const oppMoveSan = replay.ok && replay.steps[0] ? localizeSan(replay.steps[0].san) : '—';
     const solverCount = replay.ok ? replay.steps.filter((_, i) => i % 2 === 1).length : 0;
     let hintHtml = '';
     if (!hasText) {
@@ -257,11 +258,14 @@ export function createPuzzlePanel({
           <h2 class="panel-title">
             ${escapeHtml(state.editingId ? tr(`Sửa Câu Đố #${state.editingId} (Trên Web)`, `Edit Puzzle #${state.editingId} (On Web)`) : tr('Thông tin Câu Đố (Chuẩn Kho Lichess)', 'Puzzle Details (Lichess Bank Format)'))}
           </h2>
-          ${
-            state.editingId
-              ? `<button type="button" class="btn btn-xs btn-outline" id="pz-new-mode">${escapeHtml(tr('+ Tạo câu đố mới', '+ New Puzzle'))}</button>`
-              : ''
-          }
+          <div class="panel-header-actions">
+            <button type="button" class="btn btn-sm btn-outline" id="pz-open-library">${escapeHtml(tr('Mở từ kho web', 'Open from web library'))}</button>
+            ${
+              state.editingId
+                ? `<button type="button" class="btn btn-sm btn-outline" id="pz-new-mode">${escapeHtml(tr('+ Tạo câu đố mới', '+ New Puzzle'))}</button>`
+                : ''
+            }
+          </div>
         </div>
         <div class="panel-scroll">
           ${errorMsg ? `<div class="banner banner-danger" id="pz-error-banner">${escapeHtml(errorMsg)}</div>` : ''}
@@ -345,6 +349,7 @@ export function createPuzzlePanel({
     `;
 
     // Bind events
+    rootEl.querySelector('#pz-open-library')?.addEventListener('click', () => onOpenFromLibrary?.());
     rootEl.querySelector('#pz-new-mode')?.addEventListener('click', () => {
       resetForm();
       onResetStudio?.();

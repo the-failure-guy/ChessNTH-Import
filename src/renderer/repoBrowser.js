@@ -1,12 +1,16 @@
 /**
- * Web Repository Browser Panel:
- * - "Kho giáo trình & bài tập" (/api/library/...): a file explorer (libraryExplorer.js).
- * - "Kho câu đố" (/api/library/puzzles): browse by theme, open by ID, edit in the Studio, delete.
+ * "Kho" page: the web library in three tabs.
+ * - Bài tập / Giáo trình: libraryView.js (folders as cards, entries as a list).
+ * - Câu đố (/api/library/puzzles): browse by theme, open by ID, edit in the Studio, delete.
  */
-import { getLang, pick, tr } from '../shared/i18n.mjs';
+import { formatSanLine } from '../shared/chessLogic.mjs';
+import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { EDITABLE_THEME_CATEGORIES, PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
-import { createLibraryExplorer } from './libraryExplorer.js';
-import { ICONS, confirmModal, escapeHtml, renderMiniBoardHtml, showToast } from './uiUtils.js';
+import { createLibraryView } from './libraryView.js';
+import { confirmModal, escapeHtml, renderMiniBoardHtml, showToast } from './uiUtils.js';
+
+const FOLDER_ICON =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 
 export function createRepoBrowser({
   getLibraryState,
@@ -17,16 +21,13 @@ export function createRepoBrowser({
   onSessionExpired,
 }) {
   let rootEl = null;
-  let subTab = 'exercises'; // 'exercises' (the library explorer) | 'puzzles'
+  let subTab = 'exercises'; // 'exercises' | 'curriculum' | 'puzzles'
 
-  // The curriculum & exercise library (owner comes from the single source of truth in getLibraryState().owner)
-  const explorer = createLibraryExplorer({
-    getLibraryState,
-    onRefreshLibrary,
-    onOpenExerciseInStudio,
-    onNewExerciseInFolder,
-    onSessionExpired,
-  });
+  const views = {
+    exercises: createLibraryView({ section: 'exercises', getLibraryState, onRefreshLibrary, onOpenExerciseInStudio, onNewExerciseInFolder, onSessionExpired }),
+    curriculum: createLibraryView({ section: 'curriculum', getLibraryState, onRefreshLibrary, onOpenExerciseInStudio, onNewExerciseInFolder, onSessionExpired }),
+  };
+  const unmountViews = () => Object.values(views).forEach(v => v.unmount());
 
   // Puzzle bank browser state
   let pzTheme = ''; // '' = categories root, 'all' = all puzzles, or theme key
@@ -50,7 +51,8 @@ export function createRepoBrowser({
     } else {
       pzOverview = res.overview;
     }
-    render();
+    if (subTab === 'puzzles') renderPuzzles();
+    renderTabs();
   }
 
   async function loadPuzzlePage(reset = true) {
@@ -62,7 +64,7 @@ export function createRepoBrowser({
       pzItems = [];
       pzNext = '';
     }
-    render();
+    renderPuzzles();
     const res = await window.hdcStudio.listPuzzles({
       theme: pzTheme === 'all' ? '' : pzTheme,
       after: reset ? '' : pzNext,
@@ -81,7 +83,7 @@ export function createRepoBrowser({
       pzItems = reset ? res.puzzles || [] : pzItems.concat(res.puzzles || []);
       pzNext = res.next || '';
     }
-    render();
+    renderPuzzles();
   }
 
   async function openPuzzleById(id) {
@@ -102,267 +104,295 @@ export function createRepoBrowser({
     onOpenPuzzleInStudio?.(res.puzzle, { duplicate: false });
   }
 
-  function renderPuzzlesRepo() {
+  const fmt = n => (n === null || n === undefined ? '' : Number(n).toLocaleString(getLang() === 'en' ? 'en-US' : 'vi-VN'));
+
+  const folderCard = (attrs, name, meta) => `
+    <div class="lib-folder">
+      <button type="button" class="lib-folder-open" ${attrs}>
+        <span class="lib-folder-icon">${FOLDER_ICON}</span>
+        <span class="lib-folder-text"><span class="lib-folder-name">${escapeHtml(name)}</span><span class="lib-folder-meta">${escapeHtml(meta)}</span></span>
+      </button>
+    </div>`;
+
+  function puzzlesHtml() {
     const counts = pzOverview?.themes || {};
     const total = pzOverview?.total ?? null;
-    const fmt = n => (n === null || n === undefined ? '' : Number(n).toLocaleString(getLang() === 'en' ? 'en-US' : 'vi-VN'));
-
     const groupObj = pzGroup ? EDITABLE_THEME_CATEGORIES.find(g => g.key === pzGroup) : null;
-    const themeTitle = pzTheme === 'all' ? tr('Tất cả câu đố', 'All Puzzles') : PUZZLE_THEMES[pzTheme] ? pick(PUZZLE_THEMES[pzTheme].name) : pzTheme;
+    const themeTitle = pzTheme === 'all' ? tr('Tất cả câu đố', 'All puzzles') : PUZZLE_THEMES[pzTheme] ? pick(PUZZLE_THEMES[pzTheme].name) : pzTheme;
 
-    let bodyHtml = '';
+    let body = '';
     if (!pzTheme && !pzGroup) {
-      bodyHtml = `
-        <div class="item-list">
-          <div class="item-row folder-row" data-open-pz-theme="all">
-            <div class="item-row-main">
-              <span class="folder-icon-box">${ICONS.folder}</span>
-              <div class="item-row-text">
-                <div class="item-row-title">${escapeHtml(tr('Tất cả câu đố', 'All Puzzles'))}</div>
-                <div class="item-row-meta">${escapeHtml(total !== null ? tr(`${fmt(total)} câu đố`, `${fmt(total)} puzzles`) : '...')}</div>
-              </div>
-            </div>
+      body = `
+        <section class="lib-section">
+          <h3 class="lib-h">${escapeHtml(tr('Nhóm chủ đề', 'Theme groups'))}</h3>
+          <div class="lib-folders">
+            ${folderCard('data-open-pz-theme="all"', tr('Tất cả câu đố', 'All puzzles'), total !== null ? tr(`${fmt(total)} câu đố`, `${fmt(total)} puzzles`) : '...')}
+            ${EDITABLE_THEME_CATEGORIES.map(g =>
+              folderCard(`data-open-pz-group="${escapeHtml(g.key)}"`, pick(g.name), tr(`${g.themes.length} chủ đề`, `${g.themes.length} themes`)),
+            ).join('')}
           </div>
-          ${EDITABLE_THEME_CATEGORIES.map(
-            g => `
-            <div class="item-row folder-row" data-open-pz-group="${escapeHtml(g.key)}">
-              <div class="item-row-main">
-                <span class="folder-icon-box">${ICONS.folder}</span>
-                <div class="item-row-text">
-                  <div class="item-row-title">${escapeHtml(pick(g.name))}</div>
-                  <div class="item-row-meta">${escapeHtml(tr(`${g.themes.length} chủ đề`, `${g.themes.length} themes`))}</div>
-                </div>
-              </div>
-            </div>
-          `,
-          ).join('')}
-        </div>
-      `;
+        </section>`;
     } else if (!pzTheme && groupObj) {
-      bodyHtml = `
-        <div class="item-list">
-          ${groupObj.themes
-            .filter(k => PUZZLE_THEMES[k])
-            .map(
-              k => `
-            <div class="item-row folder-row" data-open-pz-theme="${escapeHtml(k)}">
-              <div class="item-row-main">
-                <span class="folder-icon-box">${ICONS.folder}</span>
-                <div class="item-row-text">
-                  <div class="item-row-title">${escapeHtml(pick(PUZZLE_THEMES[k].name))}</div>
-                  <div class="item-row-meta">${escapeHtml(
-                    counts[k] !== undefined ? tr(`${fmt(counts[k])} câu đố`, `${fmt(counts[k])} puzzles`) : pick(PUZZLE_THEMES[k].desc),
-                  )}</div>
-                </div>
-              </div>
-            </div>
-          `,
-            )
-            .join('')}
-        </div>
-      `;
+      body = `
+        <section class="lib-section">
+          <h3 class="lib-h">${escapeHtml(tr('Chủ đề', 'Themes'))}</h3>
+          <div class="lib-folders">
+            ${groupObj.themes
+              .filter(k => PUZZLE_THEMES[k])
+              .map(k =>
+                folderCard(
+                  `data-open-pz-theme="${escapeHtml(k)}"`,
+                  pick(PUZZLE_THEMES[k].name),
+                  counts[k] !== undefined ? tr(`${fmt(counts[k])} câu đố`, `${fmt(counts[k])} puzzles`) : pick(PUZZLE_THEMES[k].desc),
+                ),
+              )
+              .join('')}
+          </div>
+        </section>`;
     } else {
-      bodyHtml = `
+      body = `
         ${pzError ? `<div class="banner banner-danger">${escapeHtml(pzError)}</div>` : ''}
-        <div class="item-list">
-          ${pzItems
-            .map((pz, idx) => {
-              const movesArr = Array.isArray(pz.moves) ? pz.moves : String(pz.moves || '').trim().split(/\s+/).filter(Boolean);
-              const firstMove = movesArr[0] || '';
-              const tags = (pz.themes || [])
-                .filter(t => PUZZLE_THEMES[t])
-                .slice(0, 4)
-                .map(t => pick(PUZZLE_THEMES[t].name));
-              return `
-                <div class="item-row">
-                  <div class="item-row-main">
-                    ${renderMiniBoardHtml(pz.fen, { afterFirstMove: firstMove })}
-                    <div class="item-row-text">
-                      <div class="item-row-title">
-                        <span>${escapeHtml(tr(`Câu ${idx + 1}`, `Puzzle ${idx + 1}`))}</span>
-                        <span class="badge badge-neutral">#${escapeHtml(pz.id)}</span>
-                        <span class="badge badge-primary">Elo ${escapeHtml(pz.rating)}</span>
-                      </div>
-                      <div class="item-row-meta">${escapeHtml([movesArr.join(' '), ...tags].join(' · '))}</div>
-                    </div>
-                  </div>
-                  <div class="item-row-actions">
-                    <button type="button" class="btn btn-xs btn-primary" data-edit-pz="${escapeHtml(pz.id)}">${ICONS.edit} ${escapeHtml(tr('Sửa trong Studio', 'Edit in Studio'))}</button>
-                    <button type="button" class="btn btn-xs btn-outline" data-dup-pz="${escapeHtml(pz.id)}">${ICONS.copy}</button>
-                    <button type="button" class="btn btn-xs btn-outline" data-del-pz="${escapeHtml(pz.id)}">${ICONS.trash}</button>
-                  </div>
-                </div>
-              `;
-            })
-            .join('')}
-        </div>
-        ${
-          !pzItems.length && !pzLoading && !pzError
-            ? `<div class="empty-state">${escapeHtml(tr('Chưa có câu đố nào trong chủ đề này.', 'No puzzles in this theme yet.'))}</div>`
-            : ''
-        }
-        <div style="text-align:center;margin-top:12px;">
+        <section class="lib-section">
+          <h3 class="lib-h">${escapeHtml(themeTitle)}</h3>
           ${
-            pzLoading
-              ? `<span class="field-hint">${escapeHtml(tr('Đang tải câu đố...', 'Loading puzzles...'))}</span>`
-              : pzNext
-                ? `<button type="button" class="btn btn-sm btn-outline" id="repo-pz-more">${escapeHtml(tr('Tải thêm', 'Load more'))}</button>`
-                : ''
+            !pzItems.length && !pzLoading && !pzError
+              ? `<div class="lib-empty">${escapeHtml(tr('Chưa có câu đố nào trong chủ đề này.', 'No puzzles in this theme yet.'))}</div>`
+              : `<div class="lib-table" role="table">
+                   <div class="lib-tr lib-thead" role="row">
+                     <span role="columnheader">${escapeHtml(tr('Câu đố', 'Puzzle'))}</span>
+                     <span role="columnheader">Elo</span>
+                     <span role="columnheader">${escapeHtml(tr('Chủ đề', 'Themes'))}</span>
+                     <span role="columnheader">${escapeHtml(tr('Mã', 'ID'))}</span>
+                     <span role="columnheader" class="lib-th-actions">${escapeHtml(tr('Thao tác', 'Actions'))}</span>
+                   </div>
+                   ${pzItems
+                     .map((pz, idx) => {
+                       const movesArr = Array.isArray(pz.moves) ? pz.moves : String(pz.moves || '').trim().split(/\s+/).filter(Boolean);
+                       const tags = (pz.themes || [])
+                         .filter(t => PUZZLE_THEMES[t])
+                         .slice(0, 3)
+                         .map(t => pick(PUZZLE_THEMES[t].name));
+                       return `
+                         <div class="lib-tr lib-item" role="row">
+                           <span role="cell" class="lib-cell-name">
+                             ${renderMiniBoardHtml(pz.fen, { afterFirstMove: movesArr[0] || '' })}
+                             <span class="lib-name-text">
+                               <span class="lib-item-name">${escapeHtml(tr(`Câu ${idx + 1}`, `Puzzle ${idx + 1}`))}</span>
+                               <span class="lib-item-line">${escapeHtml(localizeSan(formatSanLine(pz.fen, movesArr) || movesArr.join(' ')))}</span>
+                             </span>
+                           </span>
+                           <span role="cell"><span class="lib-badge limit">Elo ${escapeHtml(pz.rating)}</span></span>
+                           <span role="cell" class="lib-muted">${escapeHtml(tags.join(', '))}</span>
+                           <span role="cell" class="lib-muted">#${escapeHtml(pz.id)}</span>
+                           <span role="cell" class="lib-cell-actions">
+                             <button type="button" class="btn btn-sm btn-outline" data-edit-pz="${escapeHtml(pz.id)}">${escapeHtml(tr('Sửa', 'Edit'))}</button>
+                             <button type="button" class="btn btn-sm btn-ghost" data-dup-pz="${escapeHtml(pz.id)}">${escapeHtml(tr('Nhân bản', 'Duplicate'))}</button>
+                             <button type="button" class="btn btn-sm btn-ghost danger-text" data-del-pz="${escapeHtml(pz.id)}">${escapeHtml(tr('Xóa', 'Delete'))}</button>
+                           </span>
+                         </div>`;
+                     })
+                     .join('')}
+                 </div>`
           }
-        </div>
-      `;
+          <div class="lib-more-row">
+            ${
+              pzLoading
+                ? `<span class="field-hint">${escapeHtml(tr('Đang tải câu đố...', 'Loading puzzles...'))}</span>`
+                : pzNext
+                  ? `<button type="button" class="btn btn-outline" id="repo-pz-more">${escapeHtml(tr('Tải thêm', 'Load more'))}</button>`
+                  : ''
+            }
+          </div>
+        </section>`;
     }
 
     return `
-      <div class="toolbar-bar">
-        <div class="toolbar-group">
-          <div class="breadcrumb">
-            <button type="button" class="crumb-btn" id="pz-crumb-root">${escapeHtml(tr('Kho câu đố', 'Puzzle Library'))}</button>
-            ${
-              groupObj
-                ? `<span class="crumb-sep">/</span><button type="button" class="crumb-btn" data-open-pz-group="${escapeHtml(groupObj.key)}">${escapeHtml(pick(groupObj.name))}</button>`
-                : ''
-            }
-            ${
-              pzTheme
-                ? `<span class="crumb-sep">/</span><span style="font-weight:700;">${escapeHtml(themeTitle)}</span>`
-                : ''
-            }
-          </div>
-        </div>
-        <div class="toolbar-group">
-          <form id="repo-pz-id-form" style="display:flex;gap:6px;">
-            <input type="text" id="repo-pz-id-input" class="input mono" value="${escapeHtml(pzSearchId)}" maxlength="8" placeholder="${escapeHtml(tr('Mở theo mã (vd 008D5)', 'Open by ID (e.g. 008D5)'))}" style="width:170px;height:30px;padding:4px 8px;" />
-            <button type="submit" class="btn btn-sm btn-outline">${escapeHtml(tr('Mở', 'Open'))}</button>
+      <div class="lib-bar">
+        <nav class="lib-crumbs" aria-label="${escapeHtml(tr('Vị trí', 'Location'))}">
+          <button type="button" class="lib-crumb${pzTheme || groupObj ? '' : ' current'}" id="pz-crumb-root">${escapeHtml(tr('Câu đố', 'Puzzles'))}</button>
+          ${groupObj ? `<span class="lib-crumb-sep" aria-hidden="true">/</span><button type="button" class="lib-crumb${pzTheme ? '' : ' current'}" data-open-pz-group="${escapeHtml(groupObj.key)}">${escapeHtml(pick(groupObj.name))}</button>` : ''}
+          ${pzTheme ? `<span class="lib-crumb-sep" aria-hidden="true">/</span><span class="lib-crumb current">${escapeHtml(themeTitle)}</span>` : ''}
+        </nav>
+        <div class="lib-actions">
+          <form id="repo-pz-id-form" class="lib-inline-form">
+            <input type="text" id="repo-pz-id-input" class="input mono" value="${escapeHtml(pzSearchId)}" maxlength="8" placeholder="${escapeHtml(tr('Mở theo mã (vd 008D5)', 'Open by ID (e.g. 008D5)'))}" />
+            <button type="submit" class="btn btn-outline">${escapeHtml(tr('Mở', 'Open'))}</button>
           </form>
-          <button type="button" class="btn btn-sm btn-outline" id="repo-refresh-pz">${ICONS.refresh} ${escapeHtml(tr('Tải lại', 'Refresh'))}</button>
+          <button type="button" class="btn btn-outline" id="repo-refresh-pz">${escapeHtml(tr('Tải lại', 'Refresh'))}</button>
         </div>
       </div>
-
-      <div class="panel-card" style="flex:1;">
-        <div class="panel-scroll">${bodyHtml}</div>
-      </div>
+      <div class="lib-scroll">${body}</div>
     `;
+  }
+
+  function renderPuzzles() {
+    const host = rootEl?.querySelector('#repo-host');
+    if (!host || subTab !== 'puzzles') return;
+    host.innerHTML = puzzlesHtml();
+    host.querySelector('#pz-crumb-root')?.addEventListener('click', () => {
+      pzReqSeq += 1;
+      pzLoading = false;
+      pzGroup = '';
+      pzTheme = '';
+      pzItems = [];
+      pzNext = '';
+      renderPuzzles();
+    });
+    host.querySelectorAll('[data-open-pz-group]').forEach(el =>
+      el.addEventListener('click', () => {
+        pzReqSeq += 1;
+        pzLoading = false;
+        pzGroup = el.dataset.openPzGroup;
+        pzTheme = '';
+        pzItems = [];
+        pzNext = '';
+        renderPuzzles();
+      }),
+    );
+    host.querySelectorAll('[data-open-pz-theme]').forEach(el =>
+      el.addEventListener('click', () => {
+        pzTheme = el.dataset.openPzTheme;
+        loadPuzzlePage(true);
+      }),
+    );
+    host.querySelector('#repo-pz-more')?.addEventListener('click', () => loadPuzzlePage(false));
+    host.querySelector('#repo-refresh-pz')?.addEventListener('click', () => {
+      loadPuzzleOverview();
+      if (pzTheme) loadPuzzlePage(true);
+    });
+    host.querySelector('#repo-pz-id-form')?.addEventListener('submit', e => {
+      e.preventDefault();
+      pzSearchId = host.querySelector('#repo-pz-id-input')?.value || '';
+      openPuzzleById(pzSearchId);
+    });
+    const pzById = id => pzItems.find(p => p.id === id);
+    host.querySelectorAll('[data-edit-pz]').forEach(btn =>
+      btn.addEventListener('click', () => {
+        const pz = pzById(btn.dataset.editPz);
+        if (pz) onOpenPuzzleInStudio?.(pz, { duplicate: false });
+      }),
+    );
+    host.querySelectorAll('[data-dup-pz]').forEach(btn =>
+      btn.addEventListener('click', () => {
+        const pz = pzById(btn.dataset.dupPz);
+        if (pz) onOpenPuzzleInStudio?.(pz, { duplicate: true });
+      }),
+    );
+    host.querySelectorAll('[data-del-pz]').forEach(btn =>
+      btn.addEventListener('click', async () => {
+        const pz = pzById(btn.dataset.delPz);
+        if (!pz) return;
+        const ok = await confirmModal({
+          title: tr('Xóa câu đố trên web?', 'Delete web puzzle?'),
+          message: tr(`Xóa câu đố #${pz.id} khỏi kho câu đố trên web?`, `Delete puzzle #${pz.id} from the web puzzle bank?`),
+          confirmLabel: tr('Xóa', 'Delete'),
+          danger: true,
+        });
+        if (!ok) return;
+        const res = await window.hdcStudio.deletePuzzle({ puzzleId: pz.id, lang: getLang() });
+        if (!res.ok) {
+          if (res.status === 401) return onSessionExpired?.(res.error);
+          return showToast(res.error, 'danger');
+        }
+        pzItems = pzItems.filter(p => p.id !== pz.id);
+        loadPuzzleOverview();
+        showToast(tr(`Đã xóa câu đố #${pz.id}.`, `Deleted puzzle #${pz.id}.`), 'success');
+        renderPuzzles();
+      }),
+    );
+  }
+
+  function tabCounts() {
+    const lib = getLibraryState().library || {};
+    return {
+      exercises: (lib.exercises || []).length,
+      curriculum: (lib.documents || []).length,
+      puzzles: pzOverview?.total ?? null,
+    };
+  }
+
+  function renderTabs() {
+    const bar = rootEl?.querySelector('#repo-tabs');
+    if (!bar) return;
+    const n = tabCounts();
+    const tab = (key, label, count) => `
+      <button type="button" role="tab" class="seg-btn ${subTab === key ? 'active' : ''}" aria-selected="${subTab === key}" data-repo-sub="${key}">
+        ${escapeHtml(label)}${count !== null && count !== undefined ? ` <span class="seg-count">${escapeHtml(fmt(count))}</span>` : ''}
+      </button>`;
+    bar.innerHTML = tab('exercises', tr('Bài tập', 'Exercises'), n.exercises) + tab('curriculum', tr('Giáo trình', 'Curriculum'), n.curriculum) + tab('puzzles', tr('Câu đố', 'Puzzles'), n.puzzles);
+  }
+
+  function mountTab() {
+    unmountViews();
+    const host = rootEl.querySelector('#repo-host');
+    host.innerHTML = '';
+    host.className = 'repo-host';
+    if (subTab === 'puzzles') {
+      renderPuzzles();
+      if (!pzOverview) loadPuzzleOverview();
+    } else {
+      views[subTab].mount(host);
+    }
   }
 
   function render() {
     if (!rootEl) return;
-    const lib = getLibraryState().library || { documents: [], exercises: [] };
-    const libCount = (lib.documents || []).length + (lib.exercises || []).length;
-    explorer.unmount();
-
+    unmountViews();
+    const { owner = '', owners = [] } = getLibraryState();
     rootEl.innerHTML = `
-      <div class="page-shell">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-          <div class="subtab-bar">
-            <button type="button" class="subtab-btn ${subTab === 'exercises' ? 'active' : ''}" data-repo-sub="exercises">
-              ${escapeHtml(tr(`Kho Giáo trình & Bài tập (${libCount})`, `Curriculum & Exercise Library (${libCount})`))}
-            </button>
-            <button type="button" class="subtab-btn ${subTab === 'puzzles' ? 'active' : ''}" data-repo-sub="puzzles">
-              ${escapeHtml(tr('Kho Câu đố trên Web', 'Web Puzzle Library'))}
-            </button>
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">${escapeHtml(tr('Kho trên web', 'Web library'))}</h1>
+            <p class="page-sub">${escapeHtml(tr('Bài tập, giáo trình và câu đố đang có trên trang web.', 'Exercises, curriculum and puzzles on the website.'))}</p>
+          </div>
+          <div class="page-actions">
+            <label class="page-head-field" ${subTab === 'puzzles' ? 'hidden' : ''}>
+              <span class="sr-only">${escapeHtml(tr('Kho', 'Library'))}</span>
+              <select id="lib-owner" class="select">
+                <option value="" ${!owner ? 'selected' : ''}>${escapeHtml(tr('Kho chung (Quản trị viên)', 'Shared Admin Library'))}</option>
+                ${owners.map(o => `<option value="${escapeHtml(o.id)}" ${owner === o.id ? 'selected' : ''}>${escapeHtml(o.fullName || o.username)} (@${escapeHtml(o.username)})</option>`).join('')}
+              </select>
+            </label>
+            <button type="button" class="btn btn-outline" id="lib-refresh">${escapeHtml(tr('Tải lại', 'Refresh'))}</button>
           </div>
         </div>
-        ${subTab === 'exercises' ? '<div class="lx-host"></div>' : renderPuzzlesRepo()}
+        <div class="seg" id="repo-tabs" role="tablist" aria-label="${escapeHtml(tr('Loại nội dung', 'Content type'))}"></div>
+        <div id="repo-host" class="repo-host"></div>
       </div>
     `;
-
-    rootEl.querySelectorAll('[data-repo-sub]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        subTab = btn.dataset.repoSub;
-        render();
-        if (subTab === 'puzzles' && !pzOverview) loadPuzzleOverview();
-      });
+    renderTabs();
+    rootEl.querySelector('#repo-tabs').addEventListener('click', e => {
+      const btn = e.target.closest('[data-repo-sub]');
+      if (!btn || btn.dataset.repoSub === subTab) return;
+      subTab = btn.dataset.repoSub;
+      rootEl.querySelector('.page-head-field').hidden = subTab === 'puzzles';
+      renderTabs();
+      mountTab();
     });
-
-    if (subTab === 'exercises') {
-      explorer.mount(rootEl.querySelector('.lx-host'));
-    } else {
-      rootEl.querySelector('#pz-crumb-root')?.addEventListener('click', () => {
-        pzReqSeq += 1;
-        pzLoading = false;
-        pzGroup = '';
-        pzTheme = '';
-        pzItems = [];
-        pzNext = '';
-        render();
-      });
-      rootEl.querySelectorAll('[data-open-pz-group]').forEach(el => {
-        el.addEventListener('click', () => {
-          pzReqSeq += 1;
-          pzLoading = false;
-          pzGroup = el.dataset.openPzGroup;
-          pzTheme = '';
-          pzItems = [];
-          pzNext = '';
-          render();
-        });
-      });
-      rootEl.querySelectorAll('[data-open-pz-theme]').forEach(el => {
-        el.addEventListener('click', () => {
-          pzTheme = el.dataset.openPzTheme;
-          loadPuzzlePage(true);
-        });
-      });
-      rootEl.querySelector('#repo-pz-more')?.addEventListener('click', () => loadPuzzlePage(false));
-      rootEl.querySelector('#repo-refresh-pz')?.addEventListener('click', () => {
+    rootEl.querySelector('#lib-refresh').addEventListener('click', async () => {
+      if (subTab === 'puzzles') {
         loadPuzzleOverview();
         if (pzTheme) loadPuzzlePage(true);
-      });
-      rootEl.querySelector('#repo-pz-id-form')?.addEventListener('submit', e => {
-        e.preventDefault();
-        pzSearchId = rootEl.querySelector('#repo-pz-id-input')?.value || '';
-        openPuzzleById(pzSearchId);
-      });
-      const pzById = id => pzItems.find(p => p.id === id);
-      rootEl.querySelectorAll('[data-edit-pz]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const pz = pzById(btn.dataset.editPz);
-          if (pz) onOpenPuzzleInStudio?.(pz, { duplicate: false });
-        });
-      });
-      rootEl.querySelectorAll('[data-dup-pz]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const pz = pzById(btn.dataset.dupPz);
-          if (pz) onOpenPuzzleInStudio?.(pz, { duplicate: true });
-        });
-      });
-      rootEl.querySelectorAll('[data-del-pz]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          const pz = pzById(btn.dataset.delPz);
-          if (!pz) return;
-          const ok = await confirmModal({
-            title: tr('Xóa câu đố trên web?', 'Delete web puzzle?'),
-            message: tr(
-              `Xóa câu đố #${pz.id} khỏi kho câu đố trên web?`,
-              `Delete puzzle #${pz.id} from the web puzzle bank?`,
-            ),
-            confirmLabel: tr('Xóa', 'Delete'),
-            danger: true,
-          });
-          if (!ok) return;
-          const res = await window.hdcStudio.deletePuzzle({ puzzleId: pz.id, lang: getLang() });
-          if (!res.ok) {
-            if (res.status === 401) return onSessionExpired?.(res.error);
-            return showToast(res.error, 'danger');
-          }
-          pzItems = pzItems.filter(p => p.id !== pz.id);
-          loadPuzzleOverview();
-          showToast(tr(`Đã xóa câu đố #${pz.id}.`, `Deleted puzzle #${pz.id}.`), 'success');
-          render();
-        });
-      });
-    }
+        return;
+      }
+      await onRefreshLibrary?.(getLibraryState().owner || '');
+    });
+    rootEl.querySelector('#lib-owner').addEventListener('change', async e => {
+      await onRefreshLibrary?.(e.target.value || '');
+      views.exercises.goTo('');
+      views.curriculum.goTo('');
+    });
+    mountTab();
   }
 
   return {
     mount(el) {
       rootEl = el;
       render();
-      if (subTab === 'puzzles' && !pzOverview) loadPuzzleOverview();
     },
     unmount() {
-      explorer.unmount();
+      unmountViews();
       rootEl = null;
     },
     refreshPuzzles() {
@@ -370,16 +400,18 @@ export function createRepoBrowser({
       if (pzTheme) loadPuzzlePage(true);
     },
     refresh() {
-      // the explorer redraws itself in place, so a library refresh keeps its focus and scroll
-      if (rootEl && subTab === 'exercises' && rootEl.querySelector('.lx-host')) {
-        const tabBtn = rootEl.querySelector('[data-repo-sub="exercises"]');
-        const lib = getLibraryState().library || {};
-        const n = (lib.documents || []).length + (lib.exercises || []).length;
-        if (tabBtn) tabBtn.textContent = tr(`Kho Giáo trình & Bài tập (${n})`, `Curriculum & Exercise Library (${n})`);
-        explorer.refresh();
-        return;
+      if (!rootEl) return;
+      // redraw in place: keeps the open folder and the search box
+      const sel = rootEl.querySelector('#lib-owner');
+      const { owner = '', owners = [] } = getLibraryState();
+      if (sel && sel.options.length !== owners.length + 1) {
+        sel.innerHTML = `<option value="">${escapeHtml(tr('Kho chung (Quản trị viên)', 'Shared Admin Library'))}</option>${owners
+          .map(o => `<option value="${escapeHtml(o.id)}">${escapeHtml(o.fullName || o.username)} (@${escapeHtml(o.username)})</option>`)
+          .join('')}`;
       }
-      render();
+      if (sel) sel.value = owner;
+      renderTabs();
+      if (subTab !== 'puzzles') views[subTab].refresh();
     },
   };
 }

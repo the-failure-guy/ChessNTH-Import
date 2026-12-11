@@ -270,6 +270,16 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     assert.ok(targetWs, `Electron renderer CDP target did not appear. Logs:\n${electronLogs}`);
 
     cdp = await connectCdp(targetWs);
+    // Every push of exercises first asks for the destination folder: accept what it proposes
+    const snapPd = async name => {
+      if (!process.env.E2E_SCREENSHOT_DIR) return;
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(process.env.E2E_SCREENSHOT_DIR, `${name}.png`), Buffer.from(shot.data, 'base64'));
+    };
+    const confirmPushDest = async () => {
+      await cdp.waitFor('push destination dialog', `document.getElementById('pd-confirm') && !document.getElementById('pd-confirm').disabled`);
+      await cdp.evalJs(`document.getElementById('pd-confirm').click();`);
+    };
 
     // 1. Login form appears with Admin-only notice
     await cdp.waitFor('admin login form', `document.getElementById('admin-login-form')`);
@@ -319,27 +329,28 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       maxEl.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('ex-push-btn').click();
     `);
+    await confirmPushDest();
     await cdp.waitFor('exercise title cleared after upload', `document.getElementById('ex-title-vi').value === ''`);
 
     // Verify exercise was actually pushed to ChessNTH server (without creating a new admin session yet; check via web repo tab first!)
     await cdp.evalJs(`document.querySelector('[data-nav-tab="repo"]').click();`);
-    await cdp.waitFor('library explorer shown', `document.getElementById('lx-search')`);
-    // the explorer opens at the library root: search finds the exercise in any folder
+    await cdp.waitFor('library shown', `document.getElementById('lib-search')`);
+    // the library opens at the root: search finds the exercise in any folder
     await cdp.evalJs(`
-      const s = document.getElementById('lx-search');
+      const s = document.getElementById('lib-search');
       s.value = ${JSON.stringify(exTitle)};
       s.dispatchEvent(new Event('input', { bubbles: true }));
     `);
     await cdp.waitFor(
       'uploaded exercise visible in Web Repo tab',
-      `[...document.querySelectorAll('.lx-item')].some(r => r.innerText.includes(${JSON.stringify(exTitle)}))`,
+      `[...document.querySelectorAll('.lib-item')].some(r => r.innerText.includes(${JSON.stringify(exTitle)}))`,
     );
 
-    // 4b. Double-click the uploaded exercise (opens it in the Studio), update its title, and push update back to web!
+    // 4b. "Sửa" on the uploaded exercise opens it in the Studio; update its title and push the update back to web
     const updatedExTitle = `E2E Back Rank Updated ${stamp}`;
     await cdp.evalJs(`
-      const row = [...document.querySelectorAll('.lx-item')].find(r => r.innerText.includes(${JSON.stringify(exTitle)}));
-      row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      const row = [...document.querySelectorAll('.lib-item')].find(r => r.innerText.includes(${JSON.stringify(exTitle)}));
+      row.querySelector('[data-edit-item]').click();
     `);
     await cdp.waitFor('exercise loaded in edit mode', `document.getElementById('ex-title-vi')?.value === ${JSON.stringify(exTitle)}`);
     await cdp.evalJs(`
@@ -348,77 +359,73 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       titleEl.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('ex-push-btn').click();
     `);
+    await confirmPushDest();
     await cdp.waitFor('update toast shown', `document.getElementById('toast-container').innerText.includes('cập nhật')`);
 
-    // 4c. Library explorer: new folder + inline rename, cut & paste an exercise into it, quick rename (F2), delete
-    const lxFolder = `E2E Explorer Mate in 3 ${stamp}`;
-    const lxRenamed = `E2E Explorer Renamed Ex ${stamp}`;
-    const lxItemText = name => `[...document.querySelectorAll('.lx-item')].find(r => r.innerText.includes(${JSON.stringify(name)}))`;
-    // E2E_SCREENSHOT_DIR=<dir> saves screenshots of the explorer for a visual check
+    // 4c. Kho: new folder, move an exercise into it (folder picker), rename, move limit, move back, delete
+    const lxFolder = `E2E Kho Mate in 3 ${stamp}`;
+    const lxRenamed = `E2E Kho Renamed Ex ${stamp}`;
+    const libRow = name => `[...document.querySelectorAll('.lib-item')].find(r => r.innerText.includes(${JSON.stringify(name)}))`;
+    const libFolder = name => `[...document.querySelectorAll('.lib-folder')].find(r => r.innerText.includes(${JSON.stringify(name)}))`;
+    // E2E_SCREENSHOT_DIR=<dir> saves screenshots of the library for a visual check
     const snap = async name => {
       if (!process.env.E2E_SCREENSHOT_DIR) return;
       const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
       fs.writeFileSync(path.join(process.env.E2E_SCREENSHOT_DIR, `${name}.png`), Buffer.from(shot.data, 'base64'));
     };
+    const setSearch = async text => {
+      await cdp.evalJs(`
+        const s = document.getElementById('lib-search');
+        s.value = ${JSON.stringify(text)};
+        s.dispatchEvent(new Event('input', { bubbles: true }));
+      `);
+    };
+    const answerPrompt = async (label, value) => {
+      await cdp.waitFor(label, `document.getElementById('modal-prompt-input')`);
+      await cdp.evalJs(`
+        document.getElementById('modal-prompt-input').value = ${JSON.stringify(value)};
+        document.getElementById('modal-prompt-form').requestSubmit();
+      `);
+    };
+    // "⋯" menu of an entry, then one of its items
+    const pickMenu = async (rowExpr, menuSel, label) => {
+      await cdp.evalJs(`${rowExpr}.querySelector(${JSON.stringify(menuSel)}).click();`);
+      await cdp.waitFor(`menu item ${label}`, `[...document.querySelectorAll('.lib-menu-item')].find(b => b.innerText.includes(${JSON.stringify(label)}))`);
+      await cdp.evalJs(`[...document.querySelectorAll('.lib-menu-item')].find(b => b.innerText.includes(${JSON.stringify(label)})).click();`);
+    };
+    const pickFolderAndConfirm = async (label, folderName) => {
+      await cdp.waitFor(`${label} picker`, `document.getElementById('pd-confirm') && !document.getElementById('pd-confirm').disabled`);
+      await cdp.evalJs(
+        folderName === ''
+          ? `document.querySelector('.pd-row [data-pick=""]').click();`
+          : `[...document.querySelectorAll('.pd-row')].find(r => r.innerText.includes(${JSON.stringify(folderName)})).querySelector('[data-pick]').click();`,
+      );
+      await cdp.evalJs(`document.getElementById('pd-confirm').click();`);
+    };
+
     await cdp.evalJs(`document.querySelector('[data-nav-tab="repo"]').click();`);
-    await cdp.waitFor('explorer back', `document.querySelector('.lx-tree-row[data-nav-section="exercises"][data-nav-folder=""]')`);
-    await cdp.evalJs(`document.querySelector('.lx-tree-row[data-nav-section="exercises"][data-nav-folder=""]').click();`);
-    await cdp.waitFor('exercises section open', `document.querySelector('[data-cmd="new-folder"]') && !document.querySelector('[data-cmd="new-folder"]').disabled`);
-    await cdp.evalJs(`document.querySelector('[data-cmd="new-folder"]').click();`);
-    await cdp.waitFor('new folder in rename mode', `document.querySelector('.lx-rename-input')`);
-    await cdp.evalJs(`
-      const input = document.querySelector('.lx-rename-input');
-      input.value = ${JSON.stringify(lxFolder)};
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    `);
-    await cdp.waitFor('folder renamed on web', `!document.querySelector('.lx-rename-input') && ${lxItemText(lxFolder)}`);
-    // find the updated exercise, cut it, open the folder, paste
-    await cdp.evalJs(`
-      const s = document.getElementById('lx-search');
-      s.value = ${JSON.stringify(updatedExTitle)};
-      s.dispatchEvent(new Event('input', { bubbles: true }));
-    `);
-    await cdp.waitFor('exercise found by search', lxItemText(updatedExTitle));
-    await cdp.evalJs(`
-      ${lxItemText(updatedExTitle)}.click();
-      document.querySelector('[data-cmd="cut"]').click();
-      const s = document.getElementById('lx-search');
-      s.value = '';
-      s.dispatchEvent(new Event('input', { bubbles: true }));
-    `);
-    await cdp.waitFor('folder listed again', lxItemText(lxFolder));
-    await cdp.evalJs(`${lxItemText(lxFolder)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));`);
-    await cdp.waitFor('inside new folder', `document.querySelector('.lx-address')?.innerText.includes(${JSON.stringify(lxFolder)}) && !document.querySelector('[data-cmd="paste"]').disabled`);
-    await cdp.evalJs(`document.querySelector('[data-cmd="paste"]').click();`);
-    await cdp.waitFor('exercise moved into folder', lxItemText(updatedExTitle));
-    await cdp.evalJs(`${lxItemText(updatedExTitle)}.click();`);
-    await snap('explorer-details');
-    await cdp.evalJs(`
-      const row = ${lxItemText(updatedExTitle)};
-      const r = row.getBoundingClientRect();
-      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 80, clientY: r.top + 10 }));
-    `);
-    await snap('explorer-context-menu');
-    await cdp.evalJs(`
-      document.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      document.querySelector('[data-cmd="view-tiles"]').click();
-      document.querySelector('[data-cmd="up"]').click();
-    `);
-    await snap('explorer-tiles');
-    await cdp.evalJs(`document.querySelector('[data-cmd="view-details"]').click(); ${lxItemText(lxFolder)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));`);
-    await cdp.waitFor('inside folder again', lxItemText(updatedExTitle));
-    // F2 quick rename (title only, the position stays)
-    await cdp.evalJs(`
-      ${lxItemText(updatedExTitle)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
-    `);
-    await cdp.waitFor('exercise rename box', `document.querySelector('.lx-rename-input')`);
-    await cdp.evalJs(`
-      const input = document.querySelector('.lx-rename-input');
-      input.value = ${JSON.stringify(lxRenamed)};
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    `);
-    await cdp.waitFor('exercise renamed in explorer', `!document.querySelector('.lx-rename-input') && ${lxItemText(lxRenamed)}`);
+    await cdp.waitFor('library back', `document.getElementById('lib-new-folder')`);
+    await setSearch('');
+    await cdp.evalJs(`document.getElementById('lib-new-folder').click();`);
+    await answerPrompt('new folder name box', lxFolder);
+    await cdp.waitFor('folder card shown', libFolder(lxFolder));
+    // move the exercise into the folder with "⋯" > Di chuyển...
+    await setSearch(updatedExTitle);
+    await cdp.waitFor('exercise found by search', libRow(updatedExTitle));
+    await snap('kho-search');
+    await pickMenu(libRow(updatedExTitle), '[data-item-menu]', 'Di chuyển');
+    await snap('kho-move-picker');
+    await pickFolderAndConfirm('move', lxFolder);
+    await cdp.waitFor('moved toast', `document.getElementById('toast-container').innerText.includes('Đã chuyển')`);
+    await setSearch('');
+    await cdp.waitFor('folder listed again', libFolder(lxFolder));
+    await cdp.evalJs(`${libFolder(lxFolder)}.querySelector('[data-go]').click();`);
+    await cdp.waitFor('inside new folder', `document.querySelector('.lib-crumb.current')?.innerText.includes(${JSON.stringify(lxFolder)}) && ${libRow(updatedExTitle)}`);
+    await snap('kho-folder');
+    // rename (title only, the position stays)
+    await pickMenu(libRow(updatedExTitle), '[data-item-menu]', 'Đổi tên');
+    await answerPrompt('exercise rename box', lxRenamed);
+    await cdp.waitFor('exercise renamed in library', libRow(lxRenamed));
     // a website login (separate channel) must not log the Studio app out: the app keeps working below
     const webLogin = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -428,113 +435,98 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     const lxServer = await fetch(`${baseUrl}/api/library`, { headers: { Authorization: `Bearer ${webLogin.token}` } }).then(r => r.json());
     const lxFolderObj = lxServer.library.folders.find(f => f.name === lxFolder);
     const lxExObj = lxServer.library.exercises.find(e => e.question?.vi === lxRenamed);
-    assert.ok(lxFolderObj, 'explorer folder exists on the web');
-    assert.equal(lxExObj?.folderId, lxFolderObj.id, 'cut & paste moved the exercise on the web');
+    assert.ok(lxFolderObj, 'library folder exists on the web');
+    assert.equal(lxExObj?.folderId, lxFolderObj.id, 'moving put the exercise into the folder on the web');
     assert.ok(String(lxExObj?.fen).startsWith('6k1/5ppp/8/8/8/8/5PPP/R5K1 w'), 'rename keeps the position');
-    // Folder menu "Giới hạn số nước cho cả thư mục": "Mate in 3" pre-fills 3 and sets it on the exercises inside
+    // "Giới hạn số nước": "Mate in 3" pre-fills 3 and sets it on the exercises inside
     const lxOrigMax = lxExObj.maxMoves ?? null;
     const lxMaxOf = async () =>
       (await fetch(`${baseUrl}/api/library`, { headers: { Authorization: `Bearer ${webLogin.token}` } }).then(r => r.json())).library.exercises.find(
         e => e.id === lxExObj.id,
       )?.maxMoves ?? null;
-    const lxOpenMoveLimit = async () => {
-      await cdp.evalJs(`${lxItemText(lxFolder)}.click();`);
-      await cdp.evalJs(`
-        const row = ${lxItemText(lxFolder)};
-        const r = row.getBoundingClientRect();
-        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 80, clientY: r.top + 10 }));
-      `);
-      await cdp.waitFor('move limit menu item', `[...document.querySelectorAll('.lx-menu-item')].find(b => b.innerText.includes('Giới hạn số nước'))`);
-      await cdp.evalJs(`[...document.querySelectorAll('.lx-menu-item')].find(b => b.innerText.includes('Giới hạn số nước')).click();`);
-      await cdp.waitFor('move limit dialog', `document.querySelector('#lx-ml-form .lx-ml-input')`);
-    };
-    await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));`);
-    await cdp.waitFor('section root with the folder', lxItemText(lxFolder));
-    await lxOpenMoveLimit();
-    assert.equal(await cdp.evalJs(`return document.querySelector('#lx-ml-form .lx-ml-input').value;`), '3', '"Mate in 3" pre-fills 3 moves');
+    await cdp.evalJs(`document.querySelector('.lib-crumb[data-go=""]').click();`);
+    await cdp.waitFor('back at the root', libFolder(lxFolder));
+    await pickMenu(libFolder(lxFolder), '[data-folder-menu]', 'Giới hạn số nước');
+    await cdp.waitFor('move limit dialog', `document.querySelector('#ml-form .ml-input')`);
+    assert.equal(await cdp.evalJs(`return document.querySelector('#ml-form .ml-input').value;`), '3', '"Mate in 3" pre-fills 3 moves');
     assert.equal(await cdp.evalJs(`return document.querySelector('[data-ml-count="0"]').innerText;`), '1 bài');
-    await snap('explorer-move-limit');
-    await cdp.evalJs(`document.querySelector('#lx-ml-form').requestSubmit();`);
+    await snap('kho-move-limit');
+    await cdp.evalJs(`document.querySelector('#ml-form').requestSubmit();`);
     await cdp.waitFor('move limit applied', `document.getElementById('toast-container').innerText.includes('Đã cập nhật giới hạn số nước')`);
     assert.equal(await lxMaxOf(), 3, 'every exercise in the folder now has a 3-move limit');
-    // restore the exercise's own limit (blank = until checkmate)
-    await lxOpenMoveLimit();
+    // the toolbar button lists every folder here; only the ticked ones change: restore the old limit
+    await cdp.evalJs(`document.getElementById('lib-move-limits').click();`);
+    await cdp.waitFor('move limits for the folders here', `[...document.querySelectorAll('.ml-row')].some(r => r.innerText.includes(${JSON.stringify(lxFolder)}))`);
     await cdp.evalJs(`
-      document.querySelector('#lx-ml-form .lx-ml-input').value = ${JSON.stringify(lxOrigMax ? String(lxOrigMax) : '')};
-      document.querySelector('#lx-ml-form').requestSubmit();
+      const rows = [...document.querySelectorAll('.ml-row')];
+      rows.forEach(r => { const on = r.querySelector('[data-ml-on]'); if (on) on.checked = false; });
+      const mine = rows.find(r => r.innerText.includes(${JSON.stringify(lxFolder)}));
+      mine.querySelector('[data-ml-on]').checked = true;
+      mine.querySelector('.ml-input').value = ${JSON.stringify(lxOrigMax ? String(lxOrigMax) : '')};
+      document.querySelector('#ml-form').requestSubmit();
     `);
-    await cdp.waitFor('move limit restored', `!document.querySelector('#lx-ml-form')`);
-    for (let i = 0; i < 40 && (await lxMaxOf()) !== lxOrigMax; i += 1) await new Promise(r => setTimeout(r, 150));
+    for (let i = 0; i < 40 && (await lxMaxOf()) !== lxOrigMax; i += 1) await sleep(150);
     assert.equal(await lxMaxOf(), lxOrigMax, 'move limit restored');
-    await cdp.evalJs(`${lxItemText(lxFolder)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));`);
-    await cdp.waitFor('inside folder after move limit', lxItemText(lxRenamed));
-    // rename back, cut, go up, paste: the exercise returns to where it was
-    await cdp.evalJs(`
-      ${lxItemText(lxRenamed)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
-    `);
-    await cdp.waitFor('exercise rename box again', `document.querySelector('.lx-rename-input')`);
-    await cdp.evalJs(`
-      const input = document.querySelector('.lx-rename-input');
-      input.value = ${JSON.stringify(updatedExTitle)};
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    `);
-    await cdp.waitFor('exercise renamed back', `!document.querySelector('.lx-rename-input') && ${lxItemText(updatedExTitle)}`);
-    await cdp.evalJs(`
-      ${lxItemText(updatedExTitle)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', ctrlKey: true, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));
-    `);
-    await cdp.waitFor('back at section root', lxItemText(lxFolder));
-    await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, bubbles: true }));`);
-    await cdp.waitFor('exercise pasted back at the root', lxItemText(updatedExTitle));
-    // delete the (now empty) folder with the Delete key + confirm
-    await cdp.evalJs(`
-      ${lxItemText(lxFolder)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-    `);
+    // rename back, move back to the root, delete the (now empty) folder
+    await cdp.evalJs(`${libFolder(lxFolder)}.querySelector('[data-go]').click();`);
+    await cdp.waitFor('inside folder again', libRow(lxRenamed));
+    await pickMenu(libRow(lxRenamed), '[data-item-menu]', 'Đổi tên');
+    await answerPrompt('exercise rename box again', updatedExTitle);
+    await cdp.waitFor('exercise renamed back', libRow(updatedExTitle));
+    await pickMenu(libRow(updatedExTitle), '[data-item-menu]', 'Di chuyển');
+    await pickFolderAndConfirm('move back', '');
+    await cdp.waitFor('folder empty again', `document.querySelector('.lib-empty') && !${libRow(updatedExTitle)}`);
+    await cdp.evalJs(`document.querySelector('.lib-crumb[data-go=""]').click();`);
+    await cdp.waitFor('exercise back at the root', libRow(updatedExTitle));
+    await pickMenu(libFolder(lxFolder), '[data-folder-menu]', 'Xóa');
     await cdp.waitFor('delete confirm dialog', `document.querySelector('.modal-overlay .btn-danger')`);
     await cdp.evalJs(`document.querySelector('.modal-overlay .btn-danger').click();`);
-    await cdp.waitFor('folder deleted', `!${lxItemText(lxFolder)} && document.getElementById('toast-container').innerText.includes('Đã xóa')`);
-    // Curriculum: drop a PDF from the computer into the explorer (upload), rename it (F2), delete it
+    await cdp.waitFor('folder deleted', `!${libFolder(lxFolder)} && document.getElementById('toast-container').innerText.includes('Đã xóa')`);
+    // Curriculum: drop a PDF from the computer (upload), rename it, delete it
     const lxDoc = `E2E Giao trinh ${stamp}`;
-    await cdp.evalJs(`document.querySelector('.lx-tree-row[data-nav-section="curriculum"][data-nav-folder=""]').click();`);
-    await cdp.waitFor('curriculum open', `document.querySelector('[data-cmd="upload"]')`);
+    await cdp.evalJs(`document.querySelector('[data-repo-sub="curriculum"]').click();`);
+    await cdp.waitFor('curriculum open', `document.querySelector('.lib-h')?.innerText.toUpperCase().includes('TÀI LIỆU')`);
     await cdp.evalJs(`
       const pdf = '%PDF-1.4\\n1 0 obj<</Type/Catalog>>endobj\\ntrailer<</Root 1 0 R>>\\n%%EOF';
       const dt = new DataTransfer();
       dt.items.add(new File([pdf], 'e2e-${stamp}.pdf', { type: 'application/pdf' }));
-      const target = document.querySelector('.lx-content');
+      const target = document.querySelector('.lib-scroll');
       target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
     `);
-    await cdp.waitFor('dropped PDF uploaded', lxItemText(`e2e-${stamp}`), 20000);
-    await snap('explorer-curriculum');
-    await cdp.evalJs(`
-      ${lxItemText(`e2e-${stamp}`)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
-    `);
-    await cdp.waitFor('document rename box', `document.querySelector('.lx-rename-input')`);
-    await cdp.evalJs(`
-      const input = document.querySelector('.lx-rename-input');
-      input.value = ${JSON.stringify(lxDoc)};
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    `);
-    await cdp.waitFor('document renamed', `!document.querySelector('.lx-rename-input') && ${lxItemText(lxDoc)}`);
+    await cdp.waitFor('dropped PDF uploaded', libRow(`e2e-${stamp}`), 20000);
+    await snap('kho-curriculum');
+    await pickMenu(libRow(`e2e-${stamp}`), '[data-item-menu]', 'Đổi tên');
+    await answerPrompt('document rename box', lxDoc);
+    await cdp.waitFor('document renamed', libRow(lxDoc));
     const docOnWeb = (
       await fetch(`${baseUrl}/api/library`, { headers: { Authorization: `Bearer ${webLogin.token}` } }).then(r => r.json())
     ).library.documents.find(d => d.title === lxDoc);
     assert.equal(docOnWeb?.fileName, `e2e-${stamp}.pdf`, 'dropped PDF stored on the web under its new title');
-    await cdp.evalJs(`
-      ${lxItemText(lxDoc)}.click();
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
-    `);
+    await pickMenu(libRow(lxDoc), '[data-item-menu]', 'Xóa');
     await cdp.waitFor('document delete confirm', `document.querySelector('.modal-overlay .btn-danger')`);
     await cdp.evalJs(`document.querySelector('.modal-overlay .btn-danger').click();`);
-    await cdp.waitFor('document deleted', `!${lxItemText(lxDoc)}`);
+    await cdp.waitFor('document deleted', `!${libRow(lxDoc)}`);
+    await cdp.evalJs(`document.querySelector('[data-repo-sub="exercises"]').click();`);
 
     await cdp.evalJs(`document.querySelector('[data-nav-tab="studio-exercise"]').click();`);
     await cdp.waitFor('back in exercise studio after explorer', `document.getElementById('btn-open-pgn')`);
+    // "Mở từ kho web" in the Studio: pick a web exercise and edit it right here
+    await cdp.evalJs(`document.getElementById('ex-open-library').click();`);
+    await cdp.waitFor('exercise picker lists the web exercise', `[...document.querySelectorAll('.lp-row')].some(r => r.innerText.includes(${JSON.stringify(updatedExTitle)}))`);
+    await cdp.evalJs(`
+      const s = document.getElementById('lp-search');
+      s.value = ${JSON.stringify(updatedExTitle)};
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    `);
+    await snap('open-from-library');
+    await cdp.evalJs(`[...document.querySelectorAll('.lp-row')].find(r => r.innerText.includes(${JSON.stringify(updatedExTitle)})).querySelector('[data-edit-ex]').click();`);
+    await cdp.waitFor(
+      'picked exercise loaded for editing',
+      `document.getElementById('ex-title-vi')?.value === ${JSON.stringify(updatedExTitle)} && document.getElementById('ex-new-mode') && !document.querySelector('.modal-overlay')`,
+    );
+    await cdp.evalJs(`document.getElementById('ex-new-mode').click();`);
+    await cdp.waitFor('back to a new exercise', `document.getElementById('ex-title-vi')?.value === '' && !document.getElementById('ex-new-mode')`);
 
     // 5. Open PGN Importer modal, parse Scholar's Mate, extract as Puzzle, enter Test-Solve mode, then create & push puzzle!
     await cdp.evalJs(`document.getElementById('btn-open-pgn').click();`);
@@ -586,6 +578,13 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       document.getElementById('pz-push-btn').click();
     `);
     await cdp.waitFor('puzzle moves cleared after upload', `document.getElementById('pz-moves-input').value === ''`);
+    // "Mở từ kho web" for puzzles: the pushed puzzle opens for editing
+    await cdp.evalJs(`document.getElementById('pz-open-library').click();`);
+    await cdp.waitFor('puzzle picker lists puzzles', `document.querySelector('.lp-row [data-edit-pz]')`);
+    await cdp.evalJs(`document.querySelector('.lp-row [data-edit-pz]').click();`);
+    await cdp.waitFor('picked puzzle loaded for editing', `document.getElementById('pz-new-mode') && document.getElementById('pz-moves-input').value !== '' && !document.querySelector('.modal-overlay')`);
+    await cdp.evalJs(`document.getElementById('pz-new-mode').click();`);
+    await cdp.waitFor('back to a new puzzle', `!document.getElementById('pz-new-mode') && document.getElementById('pz-moves-input').value === ''`);
     const toastText = await cdp.evalJs(`return document.getElementById('toast-container').innerText;`);
     const idMatch = toastText.match(/#([0-9A-Za-z]{5,8})/);
     assert.ok(idMatch, `Expected uploaded puzzle ID in toast, got: ${toastText}`);
@@ -603,7 +602,21 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       document.getElementById('batch-confirm').click();
     `);
     await cdp.waitFor('batch item added to queue', `document.body.innerText.includes(${JSON.stringify(batchExTitle)})`);
+    // "Đẩy tất cả": the destination dialog makes a new folder and the exercise goes into it
+    const pushDestFolder = `E2E Push Dest ${stamp}`;
     await cdp.evalJs(`document.getElementById('q-push-all').click();`);
+    await cdp.waitFor('push destination dialog', `document.getElementById('pd-confirm') && !document.getElementById('pd-confirm').disabled`);
+    await cdp.evalJs(`
+      const input = document.getElementById('pd-new-name');
+      input.value = ${JSON.stringify(pushDestFolder)};
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    `);
+    await cdp.waitFor(
+      'new folder selected as destination',
+      `!document.getElementById('pd-new-name').value && document.querySelector('.pd-row.selected')?.innerText.includes(${JSON.stringify(pushDestFolder)}) && document.getElementById('pd-target').innerText.includes(${JSON.stringify(pushDestFolder)})`,
+    );
+    await snapPd('push-destination');
+    await cdp.evalJs(`document.getElementById('pd-confirm').click();`);
     await cdp.waitFor('batch item uploaded', `document.querySelector('.badge-success') && document.body.innerText.includes('1 đã đẩy')`);
 
     // 5c. Edit pending Exercise & Puzzle Queue drafts in Studio and push directly -> Queue drafts must be marked 'uploaded'
@@ -631,6 +644,7 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       titleEl.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('ex-push-btn').click();
     `);
+    await confirmPushDest();
     await cdp.waitFor('edited exercise draft cleared after direct push', `document.getElementById('ex-title-vi').value === ''`);
 
     await cdp.evalJs(`document.querySelector('[data-nav-tab="queue"]').click();`);
@@ -773,6 +787,7 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       titleEl.dispatchEvent(new Event('input', { bubbles: true }));
       document.getElementById('ex-push-btn').click();
     `);
+    await confirmPushDest();
     await cdp.waitFor('re-edited draft updated on web', `document.getElementById('toast-container').innerText.includes('cập nhật')`);
     await cdp.evalJs(`document.querySelector('[data-nav-tab="queue"]').click();`);
     await cdp.waitFor('re-edited draft title synced in Queue', `document.body.innerText.includes(${JSON.stringify(draftExReEditedTitle)})`);
@@ -797,6 +812,9 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     assert.deepEqual(uploadedEx.acceptedMoves, ['a1a8']);
 
     const uploadedBatchEx = libData.library.exercises.find(e => e.question?.vi === batchExTitle);
+    const pushDestObj = libData.library.folders.find(f => f.name === pushDestFolder && f.section === 'exercises');
+    assert.ok(pushDestObj, 'folder made in the push dialog exists on the web');
+    assert.equal(uploadedBatchEx?.folderId, pushDestObj.id, '"Đẩy tất cả" put the exercise into the chosen folder');
     assert.ok(uploadedBatchEx, 'Exercise pushed via Batch Upload Queue must exist in ChessNTH /api/library');
 
     const uploadedDirectDraftEx = libData.library.exercises.find(e => e.id === exDraftCheck.persistedRemoteId);
@@ -1069,7 +1087,7 @@ test('Real Electron E2E (deep interactions): pointer board setup, promo Escape r
       mEl.value = '1... Kf8 2. Ra8#';
       mEl.dispatchEvent(new Event('input', { bubbles: true }));
     `);
-    await cdp.waitFor('live SAN badge updated', `document.getElementById('pz-badge-opp')?.textContent.includes('Kf8') && document.getElementById('pz-moves-hint')?.textContent.includes('Hợp lệ')`);
+    await cdp.waitFor('live SAN badge updated', `document.getElementById('pz-badge-opp')?.textContent.includes('Vf8') && document.getElementById('pz-moves-hint')?.textContent.includes('Hợp lệ')`);
     await cdp.evalJs(`document.getElementById('pz-auto-themes').click();`);
     await cdp.waitFor('auto themes applied from SAN', `document.getElementById('pz-selected-themes').innerText.includes('Chiếu hết trong 1 nước')`);
     await cdp.evalJs(`document.getElementById('pz-sync-board').click();`);
@@ -1090,7 +1108,7 @@ test('Real Electron E2E (deep interactions): pointer board setup, promo Escape r
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mateGeom.b8.x, y: mateGeom.b8.y, button: 'left', buttons: 1 });
     await sleep(30);
     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: mateGeom.b8.x, y: mateGeom.b8.y, button: 'left', clickCount: 1 });
-    await cdp.waitFor('alternative checkmate accepted', `document.querySelector('.banner-success')?.textContent.includes('Rb8#')`);
+    await cdp.waitFor('alternative checkmate accepted', `document.querySelector('.banner-success')?.textContent.includes('Xb8#')`);
 
     // 6. Teacher library owner stays synchronized between Exercise Studio & Web Repo, AND learn exercises have no Edit button
     await cdp.evalJs(`document.querySelector('[data-nav-tab="studio-exercise"]').click();`);
@@ -1102,25 +1120,24 @@ test('Real Electron E2E (deep interactions): pointer board setup, promo Escape r
     `);
     await cdp.waitFor('teacher folder visible in studio', `document.getElementById('ex-folder-select').innerText.includes(${JSON.stringify(`Kho GV ${stamp}`)})`);
     await cdp.evalJs(`document.querySelector('[data-nav-tab="repo"]').click();`);
-    await cdp.waitFor('repo tab synced to teacher owner', `document.getElementById('lx-owner')?.value === ${JSON.stringify(regT.user.id)} && document.body.innerText.includes(${JSON.stringify(`Kho GV ${stamp}`)})`);
+    await cdp.waitFor('repo tab synced to teacher owner', `document.getElementById('lib-owner')?.value === ${JSON.stringify(regT.user.id)} && document.body.innerText.includes(${JSON.stringify(`Kho GV ${stamp}`)})`);
 
     // Switch back to Admin shared library and check "Học cờ bằng cách chơi" learn exercise protection
     await cdp.evalJs(`
-      const sel = document.getElementById('lx-owner');
+      const sel = document.getElementById('lib-owner');
       sel.value = '';
       sel.dispatchEvent(new Event('change', { bubbles: true }));
     `);
     await cdp.waitFor('admin library loaded with learn folder', `document.body.innerText.includes('Học cờ bằng cách chơi')`);
     await cdp.evalJs(`
-      const search = document.getElementById('lx-search');
+      const search = document.getElementById('lib-search');
       search.value = 'libe_lichess_learn_';
       search.dispatchEvent(new Event('input', { bubbles: true }));
     `);
-    await cdp.waitFor('learn exercise row shown', `[...document.querySelectorAll('.lx-item')].some(r => r.innerText.includes('Bài học cờ'))`);
+    await cdp.waitFor('learn exercise row shown', `[...document.querySelectorAll('.lib-item')].some(r => r.innerText.includes('Học cờ'))`);
     const learnHasEditBtn = await cdp.evalJs(`
-      [...document.querySelectorAll('.lx-item')].find(r => r.innerText.includes('Bài học cờ')).click();
-      await new Promise(r => setTimeout(r, 50));
-      return Boolean(document.querySelector('.lx-preview [data-pv-action="open"]')) || !document.querySelector('[data-cmd="rename"]').disabled;
+      const row = [...document.querySelectorAll('.lib-item')].find(r => r.innerText.includes('Học cờ'));
+      return Boolean(row.querySelector('[data-edit-item]') || row.querySelector('[data-item-menu]'));
     `);
     assert.equal(learnHasEditBtn, false, 'Learn exercises must NOT expose Edit in Studio / Rename');
 
@@ -1141,8 +1158,8 @@ test('Real Electron E2E (deep interactions): pointer board setup, promo Escape r
       body: JSON.stringify({ username: 'admin', password: 'admin123' }),
     });
     await run2.cdp.evalJs(`document.querySelector('[data-nav-tab="repo"]').click();`);
-    await run2.cdp.waitFor('repo tab in restored session', `document.querySelector('.lx [data-cmd="refresh"]')`);
-    await run2.cdp.evalJs(`document.querySelector('.lx [data-cmd="refresh"]').click();`);
+    await run2.cdp.waitFor('repo tab in restored session', `document.getElementById('lib-refresh')`);
+    await run2.cdp.evalJs(`document.getElementById('lib-refresh').click();`);
     await run2.cdp.waitFor('evicted to login screen on 401', `document.getElementById('admin-login-form') && document.getElementById('login-error')`);
     const evictText = await run2.cdp.evalJs(`return document.getElementById('login-error').textContent.trim();`);
     assert.ok(evictText.length > 0, 'Eviction error banner must be displayed');

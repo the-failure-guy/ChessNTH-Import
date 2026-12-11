@@ -26,10 +26,15 @@ Windows desktop application strictly for **Administrator (Admin)** accounts of *
 5. **Hàng đợi tải lên & Nhập hàng loạt (Offline Queue & Batch Import)**:
    - Lưu bản nháp nội bộ ngay cả khi chưa đẩy, hỗ trợ nhập hàng loạt từ danh sách `FEN | ...`, file CSV Lichess, JSON hoặc **database ChessBase (`.cbh`)** (mỗi ván thành 1 bài tập: ván kết thúc bằng chiếu hết → mục tiêu *Đánh đến khi chiếu hết*, còn lại → giới hạn số nước của người chơi), xuất bản nháp `.json` dự phòng và đẩy hàng loạt lên web có thanh tiến trình.
 6. **Quản lý Kho trên Web trực tiếp trong ứng dụng**:
-   - **Kho Giáo trình & Bài tập** dạng File Explorer: cây thư mục, thanh địa chỉ, Quay lại / Tiến tới / Lên một cấp, tìm kiếm trong thư mục và thư mục con, xem *Chi tiết* (sắp xếp theo cột) hoặc *Biểu tượng lớn* (bàn cờ thu nhỏ), khung xem trước; chọn nhiều (Ctrl / Shift / Ctrl+A), đổi tên tại chỗ (F2), Xóa (Delete), Cắt + Dán (Ctrl+X / Ctrl+V) và kéo thả để di chuyển, kéo thả file Word / PDF từ máy tính để tải lên Giáo trình, mở / tải về tài liệu, menu chuột phải, chuyển giữa kho chung và kho giáo viên.
+   - **Kho** gọn trong 3 tab *Bài tập / Giáo trình / Câu đố*: đường dẫn thư mục, tìm kiếm trong thư mục và thư mục con, thư mục dạng thẻ chia lưới đều, danh sách bài / tài liệu với nút *Sửa* / *Mở* và menu "⋯" (đổi tên, di chuyển, nhân bản, xóa), *Giới hạn số nước* cho nhiều thư mục cùng lúc (tự điền theo tên "Mate in N"), kéo thả file Word / PDF để tải lên Giáo trình, chuyển giữa kho chung và kho giáo viên.
+   - Trước khi đẩy bài tập lên, app hỏi đẩy vào thư mục nào (chọn trong danh sách hoặc tạo thư mục mới ngay trong hộp thoại).
+   - Nút **Mở từ kho web** trong Studio Bài tập / Câu đố: chọn bài tập (tìm theo tên, thư mục, mã) hoặc câu đố (theo mã hoặc danh sách) có sẵn trên web để sửa ngay hoặc nhân bản.
+   - **Hàng đợi**: ô số liệu chờ đẩy / đã đẩy / cần sửa, nút *Dọn hàng đợi* xóa nhanh mục đã đẩy, mục lỗi / thiếu thông tin hoặc tất cả.
    - **Kho câu đố** (duyệt theo nhóm chủ đề, mở theo mã câu đố, tải thêm, xóa).
    - Bấm **Sửa trong Studio** để nạp bất kỳ bài tập/câu đố nào đang có trên web vào bàn cờ trực quan để chỉnh sửa và cập nhật lại.
-7. **Tự động tìm & cập nhật theo commit mới nhất trên GitHub (GitHub Commit Auto-Update)**:
+7. **Ký hiệu nước đi tiếng Việt như trên web** (Vua V, Hậu H, Xe X, Tượng T, Mã M; vd Mf3, Txe5+, e8=H) ở mọi chỗ hiển thị nước đi, kể cả gợi ý Stockfish. Ô đáp án nhận cả kiểu gõ tiếng Việt (Ma4, Xe4, e8=H). Dữ liệu gửi lên web và mã FEN vẫn giữ chuẩn quốc tế. Đổi trong menu ☰ › *Ký hiệu nước đi*.
+8. **Quét database ChessBase** trên mọi ổ đĩa chỉ liệt kê database như trong ChessBase; file nén .cbv/.cbz, database thiếu .cbg, database trống và file nội bộ của chương trình (AppData, Temp, Program Files...) được ẩn, xem lại bằng ô *Hiện cả mục ChessBase không liệt kê*.
+9. **Tự động tìm & cập nhật theo commit mới nhất trên GitHub (GitHub Commit Auto-Update)**:
    - Tự động kiểm tra commit mới nhất trên nhánh GitHub đã cấu hình (mặc định `the-failure-guy/ChessNTH-Import`, nhánh `main`) khi khởi động ứng dụng và định kỳ mỗi 15 phút (dùng `ETag` / `304 Not Modified` để không tốn hạn mức GitHub API).
    - **Cập nhật trực tiếp theo commit (tức thì)**: ngay sau khi bạn `git push`, ứng dụng tự tải gói commit mới nhất từ GitHub, giải nén an toàn, kiểm tra tính toàn vẹn, kích hoạt và khởi động lại vào đúng commit mới nhất (có cơ chế tự động quay về phiên bản an toàn nếu commit mới bị lỗi khởi động).
    - **Đóng gói tự động `.exe` qua GitHub Actions (`.github/workflows/release-win.yml`)**: mỗi khi đẩy code lên `main`/`master`, GitHub Actions tự động chạy test, gắn mã commit vào `src/shared/build-info.json`, build cả bộ cài NSIS Setup `.exe` và Portable `.exe` kèm mã kiểm tra SHA-256 (`update-manifest.json`), phát hành lên GitHub Release `latest`. Khi commit có thay đổi thư viện/Electron hoặc khi chọn chế độ cài `.exe`, ứng dụng tự tải, kiểm tra SHA-256 và nâng cấp Windows `.exe`.
@@ -92,7 +97,8 @@ npm run test:e2e         # Kiểm thử giao diện Electron thực tế qua CDP
 | `src/shared/build-info.json` | Thông tin phiên bản, commit SHA, nhánh & repository GitHub nhúng trong bản build |
 | `src/shared/chessLogic.mjs` | Kiểm tra FEN, phân tích nước đi (UCI/SAN/Tiếng Việt), đọc PGN, nhập hàng loạt, gợi ý chủ đề câu đố |
 | `src/shared/chessbase.mjs` | Đọc database ChessBase (`.cbh` + `.cbg` + `.cbp` + `.cbt`) thành PGN (xem `THIRD_PARTY_NOTICES.md`) |
-| `src/renderer/libraryExplorer.js` | Kho Giáo trình & Bài tập dạng File Explorer |
+| `src/renderer/libraryView.js` | Kho Bài tập / Giáo trình (thư mục dạng thẻ + danh sách) |
+| `src/renderer/pushDestinationModal.js` | Hộp thoại chọn thư mục (đẩy bài lên kho, di chuyển) |
 | `src/shared/puzzleThemes.mjs` | Danh mục chủ đề câu đố song ngữ khớp 100% `ChessNTH` |
 | `src/renderer/*.js` | Giao diện Studio: Đăng nhập Admin, Bàn cờ Chessground, Form Bài tập, Form Câu đố, Hàng đợi, Trình duyệt Kho Web, Nhập PGN, Cập nhật GitHub |
 | `.github/workflows/release-win.yml` | GitHub Actions tự động chạy test, đóng gói Windows `.exe` và phát hành Release `latest` mỗi lần push |

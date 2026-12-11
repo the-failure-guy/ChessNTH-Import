@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 globalThis.localStorage ??= { getItem: () => null, setItem() {} };
-const { moveLimitFromFolderName } = await import('../src/renderer/libraryExplorer.js');
+const { moveLimitFromFolderName } = await import('../src/renderer/libraryView.js');
 
 test('move limit is read from mate-in folder names', () => {
   const cases = {

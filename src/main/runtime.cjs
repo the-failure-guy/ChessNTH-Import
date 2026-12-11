@@ -764,6 +764,11 @@ async function startRuntime({
     handleIpc('chessbase:scan', (_event, { start = true } = {}) =>
       runIpc(async () => {
         const index = readChessBaseIndex();
+        // a list saved by an older version: classify what ChessBase itself would not list
+        const { chessBaseHiddenReason } = await import('./chessbaseScanner.mjs');
+        index.items = index.items.map(item =>
+          item.hidden === undefined ? { ...item, hidden: chessBaseHiddenReason(item, process.platform, path.parse(String(item.path || '')).root) } : item,
+        );
         if (start) await startChessBaseScan();
         return { ...index, scanning: Boolean(chessBaseScan) };
       }),

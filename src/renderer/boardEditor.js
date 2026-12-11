@@ -12,6 +12,7 @@ import {
   TWO_KINGS_BOARD_FEN,
   WHITE_PIECES,
   buildCastlingString,
+  formatSanLine,
   inferCastlingRights,
   isPromotionMove,
   normalizeFen,
@@ -20,7 +21,7 @@ import {
   replayUciLine,
   validatePositionFen,
 } from '../shared/chessLogic.mjs';
-import { getLang, tr } from '../shared/i18n.mjs';
+import { getLang, localizeSan, tr } from '../shared/i18n.mjs';
 import { openPgnImportModal } from './pgnModal.js';
 import { ICONS, escapeHtml, promptPromotionModal, showToast } from './uiUtils.js';
 
@@ -46,6 +47,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
   // Stockfish hints state
   let hintsLoading = false;
   let hintsList = [];
+  let hintsFen = ''; // the position the hints were asked for
   let hintsError = '';
   let showHintArrows = true;
   let hintsReqSeq = 0;
@@ -75,6 +77,12 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
       } catch {}
       ground = null;
     }
+  }
+
+  /** A hint's line (UCI from the engine) as numbered moves in the chosen notation: "1. Mf3 d5 2. e4". */
+  function hintPvText(h) {
+    const pv = (h.pv || []).slice(0, 6);
+    return localizeSan((hintsFen && formatSanLine(hintsFen, pv)) || pv.join(' '));
   }
 
   function getReplay() {
@@ -190,8 +198,8 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
         currentFen: first.fenAfter,
         lastMove: [first.uci.slice(0, 2), first.uci.slice(2, 4)],
         feedback: tr(
-          `Đối thủ vừa đi ${first.san}. Đến lượt bạn (${solverColor === 'white' ? 'Trắng' : 'Đen'}) tìm nước giải!`,
-          `Opponent played ${first.san}. Your turn (${solverColor === 'white' ? 'White' : 'Black'}) to solve!`,
+          `Đối thủ vừa đi ${localizeSan(first.san)}. Đến lượt bạn (${solverColor === 'white' ? 'Trắng' : 'Đen'}) tìm nước giải!`,
+          `Opponent played ${localizeSan(first.san)}. Your turn (${solverColor === 'white' ? 'White' : 'Black'}) to solve!`,
         ),
         feedbackType: 'info',
       };
@@ -297,8 +305,8 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
       const altCheckmate = kind === 'puzzle' && playedUci !== expected && after.isCheckmate();
       if (playedUci !== expected && !altCheckmate) {
         testState.feedback = tr(
-          `Chưa chính xác (${playedSan}). Hãy thử lại!`,
-          `Incorrect move (${playedSan}). Try again!`,
+          `Chưa chính xác (${localizeSan(playedSan)}). Hãy thử lại!`,
+          `Incorrect move (${localizeSan(playedSan)}). Try again!`,
         );
         testState.feedbackType = 'danger';
         render();
@@ -311,7 +319,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
         }
         testState.lastMove = [playedUci.slice(0, 2), playedUci.slice(2, 4)];
         testState.status = 'solved';
-        testState.feedback = tr(`Chiếu hết (${playedSan})! Giải thành công!`, `Checkmate (${playedSan})! Solved!`);
+        testState.feedback = tr(`Chiếu hết (${localizeSan(playedSan)})! Giải thành công!`, `Checkmate (${localizeSan(playedSan)})! Solved!`);
         testState.feedbackType = 'success';
         render();
         return;
@@ -330,7 +338,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
         return;
       }
       testState.waitingOpponent = true;
-      testState.feedback = tr(`Chính xác (${playerStep.san})! Đối thủ đang đáp trả...`, `Correct (${playerStep.san})! Opponent replying...`);
+      testState.feedback = tr(`Chính xác (${localizeSan(playerStep.san)})! Đối thủ đang đáp trả...`, `Correct (${localizeSan(playerStep.san)})! Opponent replying...`);
       testState.feedbackType = 'success';
       render();
 
@@ -351,8 +359,8 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
           testState.feedbackType = 'success';
         } else {
           testState.feedback = tr(
-            `Đối thủ đáp trả ${replyStep.san}. Tìm nước tiếp theo!`,
-            `Opponent played ${replyStep.san}. Find the next move!`,
+            `Đối thủ đáp trả ${localizeSan(replyStep.san)}. Tìm nước tiếp theo!`,
+            `Opponent played ${localizeSan(replyStep.san)}. Find the next move!`,
           );
           testState.feedbackType = 'info';
         }
@@ -367,13 +375,13 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
         testState.lastMove = [playedUci.slice(0, 2), playedUci.slice(2, 4)];
         if (st.isCheckmate) {
           testState.status = 'solved';
-          testState.feedback = tr(`Chiếu hết (${st.san})!`, `Checkmate (${st.san})!`);
+          testState.feedback = tr(`Chiếu hết (${localizeSan(st.san)})!`, `Checkmate (${localizeSan(st.san)})!`);
           testState.feedbackType = 'success';
         } else if (st.isCheck) {
-          testState.feedback = tr(`Chiếu tướng (${st.san})!`, `Check (${st.san})!`);
+          testState.feedback = tr(`Chiếu tướng (${localizeSan(st.san)})!`, `Check (${localizeSan(st.san)})!`);
           testState.feedbackType = 'success';
         } else {
-          testState.feedback = tr(`Đã đi ${st.san}.`, `Played ${st.san}.`);
+          testState.feedback = tr(`Đã đi ${localizeSan(st.san)}.`, `Played ${localizeSan(st.san)}.`);
           testState.feedbackType = 'info';
         }
       }
@@ -392,6 +400,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
     hintsLoading = true;
     hintsError = '';
     render();
+    hintsFen = check.fen;
     const res = await window.hdcStudio.getEngineHints({
       fen: check.fen,
       sideToMove: check.turn,
@@ -483,7 +492,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
         return `
           <button type="button" class="move-chip ${roleClass} ${active}" data-jump-ply="${idx + 1}" title="${escapeHtml(st.uci)}">
             ${roleTag ? `<span class="move-chip-tag">${escapeHtml(roleTag)}</span>` : ''}
-            <span>${escapeHtml(moveNo + st.san)}</span>
+            <span>${escapeHtml(moveNo + localizeSan(st.san))}</span>
           </button>
         `;
       })
@@ -809,8 +818,8 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
                                 (h, idx) => `
                               <div class="hint-line" data-apply-hint="${idx}">
                                 <span class="hint-score">${escapeHtml(formatHintEval(h))}</span>
-                                <strong>${escapeHtml(h.san || h.uci)}</strong>
-                                <span class="hint-pv">${escapeHtml((h.pv || []).slice(0, 5).join(' '))}</span>
+                                <strong>${escapeHtml(h.san ? localizeSan(h.san) : h.uci)}</strong>
+                                <span class="hint-pv">${escapeHtml(hintPvText(h))}</span>
                               </div>
                             `,
                               )

@@ -2,9 +2,10 @@
  * HuuDuyChess Studio (Windows Admin Desktop App) — Main Renderer Controller.
  */
 import { INITIAL_FEN, parseMoveText, parsePuzzleMovesLine } from '../shared/chessLogic.mjs';
-import { getLang, setLang, tr } from '../shared/i18n.mjs';
+import { getLang, getNotation, setLang, setNotation, tr } from '../shared/i18n.mjs';
 import { createBoardStudio } from './boardEditor.js';
 import { createExercisePanel } from './exercisePanel.js';
+import { pickExerciseFromLibrary, pickPuzzleFromLibrary } from './libraryPicker.js';
 import { createPuzzlePanel } from './puzzlePanel.js';
 import { createQueuePanel } from './queuePanel.js';
 import { createRepoBrowser } from './repoBrowser.js';
@@ -455,8 +456,71 @@ const boardStudio = createBoardStudio({
   onSessionExpired: handleSessionExpired,
 });
 
+/* ---------------------------------------------------------------------------
+   Opening web exercises / puzzles in the Studio (from the Kho page or "Mở từ kho web")
+   --------------------------------------------------------------------------- */
+async function openExerciseInStudio(ex, { owner = '', duplicate = false } = {}) {
+  if (owner !== appState.libraryOwner) {
+    await refreshLibrary(owner);
+    if (!appState.session) return;
+  }
+  const moves =
+    Array.isArray(ex.lineMoves) && ex.lineMoves.length > 0
+      ? ex.lineMoves
+      : Array.isArray(ex.acceptedMoves) && ex.acceptedMoves.length === 1
+        ? ex.acceptedMoves
+        : [];
+  appState.studioSnapshots.exercise = {
+    startFen: ex.fen || INITIAL_FEN,
+    recordedMoves: moves,
+    boardMode: moves.length ? 'record' : 'setup',
+    viewIndex: moves.length,
+    orientation: null,
+  };
+  appState.activeTab = 'studio-exercise';
+  renderWorkspace();
+  exercisePanel.loadExercise(ex, { editingId: duplicate ? null : ex.id, owner, hasBoardLine: moves.length > 0 });
+  showToast(
+    duplicate
+      ? tr('Đã nhân bản bài tập vào Studio.', 'Duplicated exercise into Studio.')
+      : tr('Đã mở bài tập vào Studio để chỉnh sửa.', 'Loaded exercise into Studio for editing.'),
+    'info',
+  );
+}
+
+function openPuzzleInStudio(pz, { duplicate = false } = {}) {
+  const moves = Array.isArray(pz.moves) ? pz.moves : String(pz.moves || '').trim().split(/\s+/).filter(Boolean);
+  appState.studioSnapshots.puzzle = {
+    startFen: pz.fen || INITIAL_FEN,
+    recordedMoves: moves,
+    boardMode: moves.length ? 'record' : 'setup',
+    viewIndex: moves.length,
+    orientation: null,
+  };
+  appState.activeTab = 'studio-puzzle';
+  renderWorkspace();
+  puzzlePanel.loadPuzzle(pz, { editingId: duplicate ? null : pz.id });
+  showToast(
+    duplicate
+      ? tr(`Đã nhân bản câu đố #${pz.id} vào Studio.`, `Duplicated puzzle #${pz.id} into Studio.`)
+      : tr(`Đã mở câu đố #${pz.id} vào Studio để chỉnh sửa.`, `Loaded puzzle #${pz.id} into Studio for editing.`),
+    'info',
+  );
+}
+
+async function openFromLibrary(kind) {
+  if (kind === 'puzzle') {
+    const picked = await pickPuzzleFromLibrary({ onSessionExpired: handleSessionExpired });
+    if (picked) openPuzzleInStudio(picked.pz, { duplicate: picked.duplicate });
+    return;
+  }
+  const picked = await pickExerciseFromLibrary({ owners: appState.owners, owner: appState.libraryOwner, onSessionExpired: handleSessionExpired });
+  if (picked) await openExerciseInStudio(picked.ex, { owner: picked.owner, duplicate: picked.duplicate });
+}
+
 const exercisePanel = createExercisePanel({
   getBoardState: () => boardStudio.getState(),
+  onOpenFromLibrary: () => openFromLibrary('exercise'),
   setBoardMoves: moves => boardStudio.setRecordedMoves(moves),
   getLibraryState: () => ({ library: appState.library, owner: appState.libraryOwner, owners: appState.owners }),
   onRefreshLibrary: refreshLibrary,
@@ -479,6 +543,7 @@ const exercisePanel = createExercisePanel({
 
 const puzzlePanel = createPuzzlePanel({
   getBoardState: () => boardStudio.getState(),
+  onOpenFromLibrary: () => openFromLibrary('puzzle'),
   setBoardMoves: moves => boardStudio.setRecordedMoves(moves),
   onRefreshPuzzles: async () => repoBrowser.refreshPuzzles(),
   onAddToQueue: async draft => {
@@ -551,40 +616,14 @@ const queuePanel = createQueuePanel({
     if (kind === 'puzzle') repoBrowser.refreshPuzzles();
     else await refreshLibrary(owner !== undefined && owner !== null ? owner : appState.libraryOwner);
   },
+  onLibraryUpdated: (owner, library) => refreshLibrary(owner, library),
   onSessionExpired: handleSessionExpired,
 });
 
 const repoBrowser = createRepoBrowser({
   getLibraryState: () => ({ library: appState.library, owner: appState.libraryOwner, owners: appState.owners }),
   onRefreshLibrary: refreshLibrary,
-  onOpenExerciseInStudio: async (ex, { owner = '', duplicate = false } = {}) => {
-    if (owner !== appState.libraryOwner) {
-      await refreshLibrary(owner);
-      if (!appState.session) return;
-    }
-    const moves =
-      Array.isArray(ex.lineMoves) && ex.lineMoves.length > 0
-        ? ex.lineMoves
-        : Array.isArray(ex.acceptedMoves) && ex.acceptedMoves.length === 1
-          ? ex.acceptedMoves
-          : [];
-    appState.studioSnapshots.exercise = {
-      startFen: ex.fen || INITIAL_FEN,
-      recordedMoves: moves,
-      boardMode: moves.length ? 'record' : 'setup',
-      viewIndex: moves.length,
-      orientation: null,
-    };
-    appState.activeTab = 'studio-exercise';
-    renderWorkspace();
-    exercisePanel.loadExercise(ex, { editingId: duplicate ? null : ex.id, owner, hasBoardLine: moves.length > 0 });
-    showToast(
-      duplicate
-        ? tr('Đã nhân bản bài tập vào Studio.', 'Duplicated exercise into Studio.')
-        : tr('Đã mở bài tập vào Studio để chỉnh sửa.', 'Loaded exercise into Studio for editing.'),
-      'info',
-    );
-  },
+  onOpenExerciseInStudio: openExerciseInStudio,
   onNewExerciseInFolder: async (folderId = '', owner = appState.libraryOwner) => {
     if (owner !== appState.libraryOwner) {
       await refreshLibrary(owner);
@@ -602,25 +641,7 @@ const repoBrowser = createRepoBrowser({
       'info',
     );
   },
-  onOpenPuzzleInStudio: (pz, { duplicate = false } = {}) => {
-    const moves = Array.isArray(pz.moves) ? pz.moves : String(pz.moves || '').trim().split(/\s+/).filter(Boolean);
-    appState.studioSnapshots.puzzle = {
-      startFen: pz.fen || INITIAL_FEN,
-      recordedMoves: moves,
-      boardMode: moves.length ? 'record' : 'setup',
-      viewIndex: moves.length,
-      orientation: null,
-    };
-    appState.activeTab = 'studio-puzzle';
-    renderWorkspace();
-    puzzlePanel.loadPuzzle(pz, { editingId: duplicate ? null : pz.id });
-    showToast(
-      duplicate
-        ? tr(`Đã nhân bản câu đố #${pz.id} vào Studio.`, `Duplicated puzzle #${pz.id} into Studio.`)
-        : tr(`Đã mở câu đố #${pz.id} vào Studio để chỉnh sửa.`, `Loaded puzzle #${pz.id} into Studio for editing.`),
-      'info',
-    );
-  },
+  onOpenPuzzleInStudio: openPuzzleInStudio,
   onSessionExpired: handleSessionExpired,
 });
 
@@ -824,6 +845,9 @@ function renderWorkspace() {
   const serverDisplay = String(appState.session?.serverUrl || '').replace(/^https?:\/\//, '');
   const pendingCount = appState.drafts.filter(d => d.status !== 'uploaded').length;
 
+  const navTab = (key, label, extra = '') =>
+    `<button type="button" role="tab" class="nav-tab ${appState.activeTab === key ? 'active' : ''}" aria-selected="${appState.activeTab === key}" data-nav-tab="${key}">${escapeHtml(label)}${extra}</button>`;
+  const upd = getUpdateBtnDescriptor(appState.updateState);
   rootEl.innerHTML = `
     <header class="app-header">
       <div class="header-left">
@@ -831,38 +855,47 @@ function renderWorkspace() {
           <img src="../../assets/icon.svg" alt="" />
           <span>HuuDuyChess Studio</span>
         </div>
-        <nav class="nav-tabs" role="tablist">
-          <button type="button" class="nav-tab ${appState.activeTab === 'studio-exercise' ? 'active' : ''}" data-nav-tab="studio-exercise">
-            ${escapeHtml(tr('Tạo Bài tập mô phỏng', 'Create Exercise'))}
-          </button>
-          <button type="button" class="nav-tab ${appState.activeTab === 'studio-puzzle' ? 'active' : ''}" data-nav-tab="studio-puzzle">
-            ${escapeHtml(tr('Tạo Câu đố', 'Create Puzzle'))}
-          </button>
-          <button type="button" class="nav-tab ${appState.activeTab === 'queue' ? 'active' : ''}" data-nav-tab="queue">
-            ${escapeHtml(tr('Hàng đợi & Nhập nhanh', 'Queue & Batch'))}
-            <span class="tab-count" id="nav-queue-count" style="${pendingCount > 0 ? '' : 'display:none;'}">${pendingCount}</span>
-          </button>
-          <button type="button" class="nav-tab ${appState.activeTab === 'repo' ? 'active' : ''}" data-nav-tab="repo">
-            ${escapeHtml(tr('Kho trên Web', 'Web Repository'))}
-          </button>
+        <nav class="nav-tabs" role="tablist" aria-label="${escapeHtml(tr('Chức năng', 'Sections'))}">
+          ${navTab('studio-exercise', tr('Bài tập', 'Exercise'))}
+          ${navTab('studio-puzzle', tr('Câu đố', 'Puzzle'))}
+          ${navTab(
+            'queue',
+            tr('Hàng đợi', 'Queue'),
+            `<span class="tab-count" id="nav-queue-count" style="${pendingCount > 0 ? '' : 'display:none;'}">${pendingCount}</span>`,
+          )}
+          ${navTab('repo', tr('Kho', 'Library'))}
         </nav>
       </div>
       <div class="header-right">
         <span class="server-badge" title="${escapeHtml(appState.session?.serverUrl || '')}">
           <span class="status-dot"></span>
-          <span>${escapeHtml(serverDisplay)} · ${escapeHtml(user?.username || 'admin')}</span>
+          <span>${escapeHtml(serverDisplay)}</span>
         </span>
-        <button type="button" class="btn btn-xs btn-ghost ${getUpdateBtnDescriptor(appState.updateState).cls}" id="btn-app-update" title="${escapeHtml(tr('Tự động cập nhật theo commit GitHub', 'GitHub Commit Auto-Update'))}">
-          ${getUpdateBtnDescriptor(appState.updateState).icon} <span>${escapeHtml(getUpdateBtnDescriptor(appState.updateState).label)}</span>
+        <span class="header-user">${escapeHtml(user?.username || 'admin')}</span>
+        <button type="button" class="btn btn-sm btn-ghost ${upd.cls}" id="btn-app-update" title="${escapeHtml(tr('Tự động cập nhật theo commit GitHub', 'GitHub Commit Auto-Update'))}">
+          ${upd.icon} <span>${escapeHtml(upd.label)}</span>
         </button>
-        <button type="button" class="btn btn-xs btn-ghost" id="btn-board-theme" title="${escapeHtml(tr('Đổi màu bàn cờ', 'Switch board color'))}">
-          ${escapeHtml(appState.config.boardTheme === 'brown' ? tr('Bàn Gỗ', 'Wood') : tr('Bàn Xanh', 'Blue'))}
-        </button>
-        <button type="button" class="btn btn-xs btn-ghost" id="btn-app-theme">
-          ${escapeHtml(appState.config.theme === 'dark' ? tr('Sáng', 'Light') : tr('Tối', 'Dark'))}
-        </button>
-        <button type="button" class="btn btn-xs btn-ghost" id="btn-app-lang">${getLang() === 'en' ? 'VI' : 'EN'}</button>
-        <button type="button" class="btn btn-xs btn-ghost" id="btn-logout">${ICONS.logout} ${escapeHtml(tr('Đăng xuất', 'Logout'))}</button>
+        <div class="hdr-menu">
+          <button type="button" class="icon-btn" id="btn-settings" aria-haspopup="menu" aria-expanded="false" aria-label="${escapeHtml(tr('Cài đặt', 'Settings'))}" title="${escapeHtml(tr('Cài đặt', 'Settings'))}">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="hdr-menu-pop" id="hdr-menu-pop" role="menu" hidden>
+            <button type="button" role="menuitem" class="hdr-menu-item" id="btn-board-theme">
+              <span>${escapeHtml(tr('Màu bàn cờ', 'Board color'))}</span><span class="hdr-menu-val">${escapeHtml(appState.config.boardTheme === 'brown' ? tr('Gỗ', 'Wood') : tr('Xanh', 'Blue'))}</span>
+            </button>
+            <button type="button" role="menuitem" class="hdr-menu-item" id="btn-app-theme">
+              <span>${escapeHtml(tr('Giao diện', 'Appearance'))}</span><span class="hdr-menu-val">${escapeHtml(appState.config.theme === 'dark' ? tr('Tối', 'Dark') : tr('Sáng', 'Light'))}</span>
+            </button>
+            <button type="button" role="menuitem" class="hdr-menu-item" id="btn-app-lang">
+              <span>${escapeHtml(tr('Ngôn ngữ', 'Language'))}</span><span class="hdr-menu-val">${getLang() === 'en' ? 'English' : 'Tiếng Việt'}</span>
+            </button>
+            <button type="button" role="menuitem" class="hdr-menu-item" id="btn-notation">
+              <span>${escapeHtml(tr('Ký hiệu nước đi', 'Move notation'))}</span><span class="hdr-menu-val">${getNotation() === 'vi' ? 'V H X T M' : 'K Q R B N'}</span>
+            </button>
+            <div class="hdr-menu-sep"></div>
+            <button type="button" role="menuitem" class="hdr-menu-item danger" id="btn-logout">${ICONS.logout} <span>${escapeHtml(tr('Đăng xuất', 'Sign out'))}</span></button>
+          </div>
+        </div>
       </div>
     </header>
     <div id="update-banner-slot"></div>
@@ -883,6 +916,31 @@ function renderWorkspace() {
     updateModal.open();
   });
 
+  // settings menu (board color, light / dark, language, sign out)
+  const menuBtn = rootEl.querySelector('#btn-settings');
+  const menuPop = rootEl.querySelector('#hdr-menu-pop');
+  const closeMenu = () => {
+    menuPop.hidden = true;
+    menuBtn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', onMenuOutside, true);
+  };
+  const onMenuOutside = e => {
+    if (!menuPop.contains(e.target) && !menuBtn.contains(e.target)) closeMenu();
+  };
+  menuBtn?.addEventListener('click', () => {
+    if (!menuPop.hidden) return closeMenu();
+    menuPop.hidden = false;
+    menuBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('mousedown', onMenuOutside, true);
+    menuPop.querySelector('button')?.focus();
+  });
+  menuPop?.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      closeMenu();
+      menuBtn.focus();
+    }
+  });
+
   rootEl.querySelector('#btn-board-theme')?.addEventListener('click', async () => {
     saveCurrentStudioSnapshot();
     appState.config.boardTheme = appState.config.boardTheme === 'brown' ? 'blue' : 'brown';
@@ -896,6 +954,16 @@ function renderWorkspace() {
     appState.config.theme = appState.config.theme === 'dark' ? 'light' : 'dark';
     applyThemeClasses();
     await window.hdcStudio.saveConfig({ theme: appState.config.theme });
+    renderWorkspace();
+  });
+
+  // move letters, as the website's "Ký hiệu nước đi": Vietnamese V H X T M or English K Q R B N
+  rootEl.querySelector('#btn-notation')?.addEventListener('click', async () => {
+    saveCurrentStudioSnapshot();
+    const next = getNotation() === 'vi' ? 'en' : 'vi';
+    setNotation(next);
+    appState.config.notation = next;
+    await window.hdcStudio.saveConfig({ notation: next });
     renderWorkspace();
   });
 
@@ -994,6 +1062,7 @@ async function bootstrap() {
   if (init.ok && init.config) {
     appState.config = { ...appState.config, ...init.config };
     setLang(appState.config.lang || 'vi');
+    setNotation(appState.config.notation || '');
   }
   if (init.ok && init.updateState) {
     appState.updateState = init.updateState;

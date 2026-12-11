@@ -4,10 +4,11 @@
  * - Supports bulk import from pipe-delimited FEN lines, Lichess CSV, or JSON
  * - Pushes all pending items to ChessNTH web repository sequentially with progress
  */
-import { parseBatchImport, validateExerciseDraft, validatePuzzleDraft } from '../shared/chessLogic.mjs';
-import { getLang, pick, tr } from '../shared/i18n.mjs';
+import { formatSanLine, parseBatchImport, validateExerciseDraft, validatePuzzleDraft } from '../shared/chessLogic.mjs';
+import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
 import { pickChessBaseDatabase } from './chessBasePicker.js';
+import { chooseExerciseDestination, lastPushDestination } from './pushDestinationModal.js';
 import {
   ICONS,
   buildFolderOptions,
@@ -25,6 +26,7 @@ export function createQueuePanel({
   getLibraryState,
   onEditDraftInStudio,
   onAfterPush,
+  onLibraryUpdated,
   onSessionExpired,
 }) {
   let rootEl = null;
@@ -58,11 +60,48 @@ export function createQueuePanel({
     return res;
   }
 
+  /**
+   * Asks where the exercises among `items` go (library + folder, or a new folder) and writes the
+   * answer into them. Returns the chosen owner, or null when the user cancels. No question
+   * when only puzzles are pushed (they go to the puzzle bank).
+   */
+  async function askDestination(items) {
+    const exercises = items.filter(d => d.kind !== 'puzzle');
+    if (!exercises.length) return { owner: undefined };
+    const libState = getLibraryState();
+    const places = new Set(exercises.map(d => `${d.owner || ''}\u0000${d.folderId || ''}`));
+    const first = exercises[0];
+    const last = lastPushDestination();
+    // one shared place: start there; otherwise the place used last time
+    const start = places.size === 1 ? { owner: first.owner || '', folderId: first.folderId || '' } : last || { owner: libState.owner || '', folderId: '' };
+    const dest = await chooseExerciseDestination({
+      exerciseCount: exercises.length,
+      puzzleCount: items.length - exercises.length,
+      updateCount: exercises.filter(d => d.editingId).length,
+      canKeepOwn: places.size > 1,
+      owners: libState.owners || [],
+      owner: start.owner,
+      folderId: start.folderId,
+      onLibraryChanged: async (owner, library) => {
+        if (owner === (getLibraryState().owner || '')) await onLibraryUpdated?.(owner, library);
+      },
+    });
+    if (!dest) return null;
+    if (!dest.keepOwn) {
+      for (const d of exercises) {
+        d.owner = dest.owner;
+        d.folderId = dest.folderId;
+      }
+    }
+    return { owner: dest.keepOwn ? undefined : dest.owner };
+  }
+
   async function pushSingleById(draftId) {
     if (pushing) return;
     const list = getDrafts().map(d => ({ ...d }));
     const idx = list.findIndex(d => d.draftId === draftId);
     if (idx === -1) return;
+    if (!(await askDestination([list[idx]]))) return;
     pushing = true;
     progressDone = 0;
     progressTotal = 1;
@@ -103,6 +142,8 @@ export function createQueuePanel({
       showToast(tr('Không có mục nào đang chờ đẩy.', 'No pending items to upload.'), 'info');
       return;
     }
+    const dest = await askDestination(targets);
+    if (!dest) return;
     pushing = true;
     progressDone = 0;
     progressTotal = targets.length;
@@ -142,7 +183,7 @@ export function createQueuePanel({
     }
 
     pushing = false;
-    if (touchedEx) await onAfterPush?.('exercise');
+    if (touchedEx) await onAfterPush?.('exercise', dest.owner);
     if (touchedPz) await onAfterPush?.('puzzle');
     showToast(
       failCount === 0
@@ -360,6 +401,52 @@ export function createQueuePanel({
     }
   }
 
+  const needsFixing = i =>
+    i.status !== 'uploaded' &&
+    (i.status === 'error' || !(i.kind === 'puzzle' ? validatePuzzleDraft(i, getLang()) : validateExerciseDraft(i, getLang())).ok);
+
+  /** "Dọn hàng đợi": remove the uploaded items, the ones that need fixing, or everything, in one click. */
+  function openClearDialog() {
+    if (pushing) return;
+    const list = getDrafts();
+    const choices = [
+      { id: 'uploaded', label: tr('Xóa mục đã đẩy', 'Remove uploaded items'), keep: i => i.status !== 'uploaded' },
+      { id: 'broken', label: tr('Xóa mục lỗi / thiếu thông tin', 'Remove failed / incomplete items'), keep: i => !needsFixing(i) },
+      { id: 'all', label: tr('Xóa tất cả', 'Remove everything'), keep: () => false, danger: true },
+    ].map(c => ({ ...c, count: list.filter(i => !c.keep(i)).length }));
+    openModal({
+      title: tr('Dọn hàng đợi', 'Clear the queue'),
+      width: 460,
+      bodyHtml: `
+        <p class="modal-message">${escapeHtml(
+          tr('Chỉ xóa bản nháp trên máy này, không ảnh hưởng bài đã có trên web.', 'Only drafts on this computer are removed; nothing on the website changes.'),
+        )}</p>
+        <div class="q-clear-list">
+          ${choices
+            .map(
+              c => `<button type="button" class="q-clear-opt${c.danger ? ' danger' : ''}" data-q-clear="${c.id}" ${c.count ? '' : 'disabled'}>
+                      <span>${escapeHtml(c.label)}</span><span class="q-clear-count">${c.count}</span>
+                    </button>`,
+            )
+            .join('')}
+        </div>
+        <div class="modal-actions"><button type="button" class="btn btn-outline" id="q-clear-cancel">${escapeHtml(tr('Đóng', 'Close'))}</button></div>`,
+      onMount: (body, close) => {
+        body.querySelector('#q-clear-cancel').addEventListener('click', close);
+        body.querySelectorAll('[data-q-clear]').forEach(btn =>
+          btn.addEventListener('click', async () => {
+            const c = choices.find(x => x.id === btn.dataset.qClear);
+            if (!c || !c.count) return;
+            close();
+            await setDrafts(getDrafts().filter(c.keep));
+            showToast(tr(`Đã xóa ${c.count} mục khỏi hàng đợi.`, `Removed ${c.count} item(s) from the queue.`), 'success');
+            render();
+          }),
+        );
+      },
+    });
+  }
+
   function render() {
     if (!rootEl) return;
     const list = getDrafts();
@@ -367,26 +454,34 @@ export function createQueuePanel({
     const pendingCount = list.filter(i => i.status !== 'uploaded').length;
     const uploadedCount = list.filter(i => i.status === 'uploaded').length;
 
+    const problemCount = list.filter(needsFixing).length;
+
     rootEl.innerHTML = `
-      <div class="page-shell">
-        <div class="toolbar-bar">
-          <div class="toolbar-group">
-            <strong>${escapeHtml(tr('Hàng đợi tải lên & Bản nháp nội bộ', 'Upload Queue & Local Drafts'))}</strong>
-            <span class="badge badge-primary">${escapeHtml(tr(`${pendingCount} chờ đẩy`, `${pendingCount} pending`))}</span>
-            <span class="badge badge-success">${escapeHtml(tr(`${uploadedCount} đã đẩy`, `${uploadedCount} uploaded`))}</span>
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">${escapeHtml(tr('Hàng đợi', 'Queue'))}</h1>
+            <p class="page-sub">${escapeHtml(
+              tr(
+                'Bài đã soạn trên máy, chờ đẩy lên web. Nhập nhiều bài một lần từ FEN, CSV, JSON hoặc ChessBase.',
+                'Drafts on this computer, waiting to go to the website. Import many at once from FEN, CSV, JSON or ChessBase.',
+              ),
+            )}</p>
           </div>
-          <div class="toolbar-group">
-            <button type="button" class="btn btn-sm btn-outline" id="q-batch-import" ${pushing ? 'disabled' : ''}>${ICONS.file} ${escapeHtml(tr('Nhập hàng loạt (FEN / CSV / JSON)', 'Batch Import (FEN / CSV / JSON)'))}</button>
-            <button type="button" class="btn btn-sm btn-outline" id="q-export-json" ${pushing || !list.length ? 'disabled' : ''}>${escapeHtml(tr('Xuất JSON', 'Export JSON'))}</button>
-            ${
-              uploadedCount > 0
-                ? `<button type="button" class="btn btn-sm btn-outline" id="q-clear-done" ${pushing ? 'disabled' : ''}>${escapeHtml(tr('Dọn mục đã đẩy', 'Clear Uploaded'))}</button>`
-                : ''
-            }
-            <button type="button" class="btn btn-sm btn-primary" id="q-push-all" ${pushing || pendingCount === 0 ? 'disabled' : ''}>
-              ${ICONS.upload} ${escapeHtml(pushing ? tr(`Đang đẩy ${progressDone}/${progressTotal}...`, `Uploading ${progressDone}/${progressTotal}...`) : tr(`Đẩy tất cả (${pendingCount}) lên Web`, `Upload All (${pendingCount}) to Web`))}
+          <div class="page-actions">
+            <button type="button" class="btn btn-outline" id="q-batch-import" ${pushing ? 'disabled' : ''}>${escapeHtml(tr('Nhập hàng loạt', 'Batch import'))}</button>
+            <button type="button" class="btn btn-outline" id="q-export-json" ${pushing || !list.length ? 'disabled' : ''}>${escapeHtml(tr('Xuất JSON', 'Export JSON'))}</button>
+            <button type="button" class="btn btn-outline" id="q-clear" ${pushing || !list.length ? 'disabled' : ''}>${escapeHtml(tr('Dọn hàng đợi', 'Clear queue'))}</button>
+            <button type="button" class="btn btn-primary" id="q-push-all" ${pushing || pendingCount === 0 ? 'disabled' : ''}>
+              ${escapeHtml(pushing ? tr(`Đang đẩy ${progressDone}/${progressTotal}...`, `Uploading ${progressDone}/${progressTotal}...`) : tr(`Đẩy tất cả (${pendingCount})`, `Push all (${pendingCount})`))}
             </button>
           </div>
+        </div>
+
+        <div class="stat-row">
+          <div class="stat"><span class="stat-num">${pendingCount}</span> <span class="stat-label">${escapeHtml(tr('chờ đẩy', 'pending'))}</span></div>
+          <div class="stat"><span class="stat-num">${uploadedCount}</span> <span class="stat-label">${escapeHtml(tr('đã đẩy', 'uploaded'))}</span></div>
+          <div class="stat${problemCount ? ' is-warn' : ''}"><span class="stat-num">${problemCount}</span> <span class="stat-label">${escapeHtml(tr('cần sửa', 'need fixing'))}</span></div>
         </div>
 
         ${
@@ -400,8 +495,7 @@ export function createQueuePanel({
             : ''
         }
 
-        <div class="panel-card" style="flex:1;">
-          <div class="panel-scroll">
+        <div class="card q-list">
             ${
               list.length === 0
                 ? `<div class="empty-state">${escapeHtml(
@@ -436,8 +530,8 @@ export function createQueuePanel({
                           ? `${tr('Câu đố', 'Puzzle')} · Elo ${item.rating || 1500}`
                           : item.titleVi || tr('(Chưa đặt tên)', '(Untitled)');
                         const sub = isPz
-                          ? `${pzMoves.join(' ')} · ${pzThemes.map(t => (PUZZLE_THEMES[t] ? pick(PUZZLE_THEMES[t].name) : t)).join(', ')}`
-                          : `${getFolderPathLabel(folders, item.folderId)} · ${item.acceptedMoves || tr('Stockfish tự tính', 'Auto Stockfish')}${item.maxMoves ? ` · ${item.maxMoves} ${tr('nước', 'moves')}` : ''}`;
+                          ? `${localizeSan(formatSanLine(item.fen, pzMoves) || pzMoves.join(' '))} · ${pzThemes.map(t => (PUZZLE_THEMES[t] ? pick(PUZZLE_THEMES[t].name) : t)).join(', ')}`
+                          : `${getFolderPathLabel(folders, item.folderId)} · ${item.acceptedMoves ? localizeSan(item.acceptedMoves) : tr('Stockfish tự tính', 'Auto Stockfish')}${item.maxMoves ? ` · ${item.maxMoves} ${tr('nước', 'moves')}` : ''}`;
                         const statusBadge =
                           item.status === 'uploaded'
                             ? `<span class="badge badge-success">${escapeHtml(tr('Đã đẩy', 'Uploaded'))}${item.remoteId ? ` #${escapeHtml(item.remoteId)}` : ''}</span>`
@@ -469,13 +563,13 @@ export function createQueuePanel({
                               </div>
                             </div>
                             <div class="item-row-actions">
-                              <button type="button" class="btn btn-xs btn-outline" data-q-edit="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.edit} ${escapeHtml(tr('Sửa', 'Edit'))}</button>
+                              <button type="button" class="btn btn-sm btn-outline" data-q-edit="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.edit} ${escapeHtml(tr('Sửa', 'Edit'))}</button>
                               ${
                                 item.status !== 'uploaded'
-                                  ? `<button type="button" class="btn btn-xs btn-primary" data-q-push="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.upload} ${escapeHtml(tr('Đẩy', 'Push'))}</button>`
+                                  ? `<button type="button" class="btn btn-sm btn-outline" data-q-push="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.upload} ${escapeHtml(tr('Đẩy', 'Push'))}</button>`
                                   : ''
                               }
-                              <button type="button" class="btn btn-xs btn-outline" data-q-delete="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.trash}</button>
+                              <button type="button" class="btn btn-sm btn-ghost" data-q-delete="${escapeHtml(item.draftId)}" ${pushing ? 'disabled' : ''}>${ICONS.trash}</button>
                             </div>
                           </div>
                         `;
@@ -483,7 +577,6 @@ export function createQueuePanel({
                       .join('')}
                   </div>`
             }
-          </div>
         </div>
       </div>
     `;
@@ -491,10 +584,7 @@ export function createQueuePanel({
     rootEl.querySelector('#q-batch-import')?.addEventListener('click', openBatchImportModal);
     rootEl.querySelector('#q-export-json')?.addEventListener('click', exportDraftsJson);
     rootEl.querySelector('#q-push-all')?.addEventListener('click', pushAllPending);
-    rootEl.querySelector('#q-clear-done')?.addEventListener('click', async () => {
-      await setDrafts(getDrafts().filter(i => i.status !== 'uploaded'));
-      render();
-    });
+    rootEl.querySelector('#q-clear')?.addEventListener('click', openClearDialog);
     rootEl.querySelectorAll('[data-q-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const item = getDrafts().find(d => d.draftId === btn.dataset.qEdit);

@@ -214,11 +214,18 @@ export function preprocessMovesString(raw) {
   return s.trim();
 }
 
+const VI_TO_EN_PIECE = { V: 'K', H: 'Q', X: 'R', T: 'B', M: 'N' };
+
 export function convertVietnameseMoveToSan(raw) {
   let s = String(raw || '').trim();
   // Only strip move numbers followed by dot(s) (e.g. "1.", "12...", "...") so "0-0" / "0-0-0" stay intact
   s = s.replace(/^(\d+\s*\.{1,3}|\.{1,3})\s*/g, '').replace(/^(\.{1,3})\s*/g, '').trim();
   s = s.replace(/(\s*->\s*|\s*→\s*|\s*=>\s*)/g, '-').replace(/:/g, 'x');
+  // promotion to a Vietnamese piece letter: e8=H, e8H -> e8=Q
+  s = s.replace(/^([a-h](?:x[a-h])?[18])=?([VHXTM])(?=[+#!?]*$)/, (m, sq, l) => `${sq}=${VI_TO_EN_PIECE[l]}`);
+  // one capital Vietnamese piece letter + a SAN tail (Ma4, Xe4, Txe5+, Hh5, Vf8, Mbd7): before the
+  // spelled-out names below, so "Ma4" (knight to a4) is not read as "Mã" + "4"
+  if (/^[VHXTM][a-h]?[1-8]?x?[a-h][1-8]/.test(s)) return VI_TO_EN_PIECE[s[0]] + s.slice(1);
   s = s.replace(/^[Xx]e\s*/i, 'R');
   s = s.replace(/^[Mm][ãa]\s*/i, 'N');
   s = s.replace(/^[Tt][ượuo]+ng\s*/i, 'B');

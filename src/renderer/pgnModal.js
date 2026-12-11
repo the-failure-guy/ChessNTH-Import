@@ -3,7 +3,7 @@
  * step through moves, and extract a position (+ continuation) into Exercise or Puzzle Studio.
  */
 import { parsePgnGames, suggestPuzzleThemes } from '../shared/chessLogic.mjs';
-import { getLang, tr } from '../shared/i18n.mjs';
+import { getLang, localizeSan, tr } from '../shared/i18n.mjs';
 import { pickChessBaseDatabase } from './chessBasePicker.js';
 import { escapeHtml, openModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
 
@@ -111,12 +111,12 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
         plyInfo.textContent =
           selectedPly === 0
             ? tr('Vị trí ban đầu (0 nước)', 'Starting position (ply 0)')
-            : tr(`Sau nước #${selectedPly}: ${g.steps[selectedPly - 1].san}`, `After ply #${selectedPly}: ${g.steps[selectedPly - 1].san}`);
+            : tr(`Sau nước #${selectedPly}: ${localizeSan(g.steps[selectedPly - 1].san)}`, `After ply #${selectedPly}: ${localizeSan(g.steps[selectedPly - 1].san)}`);
 
         movesBox.innerHTML = g.steps
           .map((st, idx) => {
             const num = st.turn === 'white' ? `${st.moveNumber}. ` : idx === 0 ? `${st.moveNumber}... ` : '';
-            return `<button type="button" class="move-chip ${selectedPly === idx + 1 ? 'active' : ''}" data-pgn-ply="${idx + 1}">${escapeHtml(num + st.san)}</button>`;
+            return `<button type="button" class="move-chip ${selectedPly === idx + 1 ? 'active' : ''}" data-pgn-ply="${idx + 1}">${escapeHtml(num + localizeSan(st.san))}</button>`;
           })
           .join('');
         movesBox.querySelectorAll('[data-pgn-ply]').forEach(btn => {
@@ -130,8 +130,8 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
         puzzleBtn.disabled = !canPuzzle;
         extractHint.textContent = canPuzzle
           ? tr(
-              `Câu đố: lấy thế cờ trước "${g.steps[selectedPly - 1].san}" (nước đối thủ mở đề), tiếp theo là lời giải của người chơi.`,
-              `Puzzle: takes FEN before "${g.steps[selectedPly - 1].san}" (opponent's setup move), followed by solver's winning moves.`,
+              `Câu đố: lấy thế cờ trước "${localizeSan(g.steps[selectedPly - 1].san)}" (nước đối thủ mở đề), tiếp theo là lời giải của người chơi.`,
+              `Puzzle: takes FEN before "${localizeSan(g.steps[selectedPly - 1].san)}" (opponent's setup move), followed by solver's winning moves.`,
             )
           : tr(
               'Để nạp thành Câu đố, hãy bấm chọn một nước đi (làm nước mở đề của đối thủ) mà phía sau còn ít nhất 1 nước giải.',

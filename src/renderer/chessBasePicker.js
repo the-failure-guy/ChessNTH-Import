@@ -58,6 +58,7 @@ export function pickChessBaseDatabase({ title } = {}) {
     let sort = { key: 'recent', dir: 1 };
     let selected = '';
     let unsubscribe = () => {};
+    let showHidden = false; // also list what ChessBase itself does not show
 
     close = openModal({
       title: title || tr('Chọn database ChessBase', 'Choose a ChessBase database'),
@@ -69,7 +70,10 @@ export function pickChessBaseDatabase({ title } = {}) {
             <button type="button" class="btn btn-sm btn-outline" id="cbp-rescan">${escapeHtml(tr('Quét lại', 'Scan again'))}</button>
             <button type="button" class="btn btn-sm btn-outline" id="cbp-stop" style="display:none">${escapeHtml(tr('Dừng quét', 'Stop'))}</button>
           </div>
-          <div class="cbp-status" id="cbp-status" aria-live="polite"></div>
+          <div class="cbp-sub">
+            <div class="cbp-status" id="cbp-status" aria-live="polite"></div>
+            <label class="check-row cbp-hidden-toggle"><input type="checkbox" id="cbp-show-hidden" /> <span id="cbp-hidden-label"></span></label>
+          </div>
           <div class="cbp-list" id="cbp-list" role="listbox" tabindex="0"></div>
           <div class="modal-actions cbp-actions">
             <button type="button" class="btn btn-outline cbp-browse" id="cbp-browse">${escapeHtml(tr('Duyệt file khác...', 'Browse...'))}</button>
@@ -97,7 +101,7 @@ export function pickChessBaseDatabase({ title } = {}) {
 
         const visible = () => {
           const q = fold(query.trim());
-          const rows = [...items.values()].filter(it => !q || fold(`${it.name} ${it.dir}`).includes(q));
+          const rows = [...items.values()].filter(it => (showHidden || !it.hidden) && (!q || fold(`${it.name} ${it.dir}`).includes(q)));
           const rank = p => {
             const i = recent.indexOf(p);
             return i === -1 ? Infinity : i;
@@ -121,8 +125,15 @@ export function pickChessBaseDatabase({ title } = {}) {
 
         const render = () => {
           const rows = visible();
-          if (selected && !items.has(selected)) selected = '';
-          openBtn.disabled = !selected || items.get(selected)?.kind !== 'cbh';
+          if (selected && (!items.has(selected) || (!showHidden && items.get(selected).hidden))) selected = '';
+          if (!selected) selected = rows.find(it => it.kind === 'cbh' && it.complete !== false)?.path || '';
+          const hiddenCount = [...items.values()].filter(it => it.hidden).length;
+          body.querySelector('#cbp-hidden-label').textContent = tr(
+            `Hiện cả mục ChessBase không liệt kê (${hiddenCount})`,
+            `Also show what ChessBase does not list (${hiddenCount})`,
+          );
+          body.querySelector('.cbp-hidden-toggle').style.display = hiddenCount ? '' : 'none';
+          openBtn.disabled = !selected || items.get(selected)?.kind !== 'cbh' || items.get(selected)?.complete === false;
           stopBtn.style.display = scanning ? '' : 'none';
           rescanBtn.disabled = scanning;
           statusEl.innerHTML = `${scanning ? '<span class="cbp-spinner"></span>' : ''}<span>${escapeHtml(status)}</span>`;
@@ -147,14 +158,17 @@ export function pickChessBaseDatabase({ title } = {}) {
             ${rows
               .map(it => {
                 const isRecent = recent.includes(it.path);
-                const note =
-                  it.kind === 'archive'
-                    ? `<span class="cbp-tag warn">${escapeHtml(tr('File nén – cần giải nén', 'Archive – unpack first'))}</span>`
-                    : !it.complete
-                      ? `<span class="cbp-tag warn">${escapeHtml(tr('Thiếu file .cbg', 'Missing .cbg'))}</span>`
-                      : isRecent
-                        ? `<span class="cbp-tag">${escapeHtml(tr('Mở gần đây', 'Recent'))}</span>`
-                        : '';
+                const reasons = {
+                  archive: tr('File nén – cần giải nén', 'Archive – unpack first'),
+                  incomplete: tr('Thiếu file .cbg', 'Missing .cbg'),
+                  empty: tr('Không có ván', 'No games'),
+                  system: tr('File của chương trình / tạm', 'Program / temporary file'),
+                };
+                const note = it.hidden
+                  ? `<span class="cbp-tag warn">${escapeHtml(reasons[it.hidden] || it.hidden)}</span>`
+                  : isRecent
+                    ? `<span class="cbp-tag">${escapeHtml(tr('Mở gần đây', 'Recent'))}</span>`
+                    : '';
                 return `
                   <div class="cbp-row cbp-item${it.path === selected ? ' selected' : ''}${it.kind !== 'cbh' ? ' disabled' : ''}" role="option"
                     aria-selected="${it.path === selected}" data-path="${escapeHtml(it.path)}" title="${escapeHtml(it.path)}">
@@ -171,7 +185,7 @@ export function pickChessBaseDatabase({ title } = {}) {
         };
 
         const summary = () => {
-          const n = [...items.values()].filter(it => it.kind === 'cbh').length;
+          const n = [...items.values()].filter(it => it.kind === 'cbh' && !it.hidden).length;
           return tr(`${n} database`, `${n} database(s)`);
         };
 
@@ -182,7 +196,7 @@ export function pickChessBaseDatabase({ title } = {}) {
             status = tr('Đang quét các ổ đĩa...', 'Scanning drives...');
           } else if (ev.type === 'found' && ev.item) {
             items.set(ev.item.path, ev.item);
-            if (!selected && ev.item.kind === 'cbh') selected = ev.item.path;
+            if (!selected && ev.item.kind === 'cbh' && !ev.item.hidden) selected = ev.item.path;
           } else if (ev.type === 'progress') {
             status = tr(
               `Đang quét (${(ev.scannedDirs || 0).toLocaleString('vi-VN')} thư mục, tìm thấy ${ev.found || 0}): ${ev.dir || ''}`,
@@ -240,6 +254,14 @@ export function pickChessBaseDatabase({ title } = {}) {
             );
             return;
           }
+          if (it.complete === false) {
+            showToast(
+              tr(`Thiếu file ${it.name}.cbg cạnh file .cbh nên không mở được database này.`, `${it.name}.cbg is missing next to the .cbh, so this database cannot be opened.`),
+              'warning',
+              6000,
+            );
+            return;
+          }
           done({ path: it.path });
         };
 
@@ -288,6 +310,10 @@ export function pickChessBaseDatabase({ title } = {}) {
             e.preventDefault();
             list.focus();
           }
+        });
+        body.querySelector('#cbp-show-hidden').addEventListener('change', e => {
+          showHidden = e.target.checked;
+          render();
         });
         rescanBtn.addEventListener('click', startScan);
         stopBtn.addEventListener('click', () => window.hdcStudio.cancelChessBaseScan());

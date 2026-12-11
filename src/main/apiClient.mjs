@@ -341,6 +341,17 @@ export async function bulkLibraryChange({ serverUrl, token, owner = '', action, 
   });
 }
 
+/** Sets (or, with an empty value, clears) maxMoves on every exercise in an exercises folder and its subfolders. */
+export async function setLibraryFolderMaxMoves({ serverUrl, token, owner = '', folderId, maxMoves = null, includeSubfolders = true, lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner(`/api/library/folders/${encodeURIComponent(folderId)}/max-moves`, owner), {
+    method: 'PUT',
+    token,
+    body: { maxMoves: maxMoves || null, includeSubfolders: includeSubfolders !== false },
+    lang,
+    timeoutMs: 35000,
+  });
+}
+
 /* --- Curriculum documents (Word / PDF) in the library --- */
 
 export async function uploadLibraryDocument({ serverUrl, token, owner = '', folderId = '', fileName, title = '', contentBase64, lang = 'vi' }) {

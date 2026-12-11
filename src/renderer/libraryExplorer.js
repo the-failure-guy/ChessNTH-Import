@@ -10,7 +10,7 @@
  */
 import { UCI_RE, formatSanLine } from '../shared/chessLogic.mjs';
 import { getLang, pick, tr } from '../shared/i18n.mjs';
-import { ICONS, confirmModal, escapeHtml, renderMiniBoardHtml, showToast } from './uiUtils.js';
+import { ICONS, confirmModal, escapeHtml, openModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
 
 const SECTIONS = ['curriculum', 'exercises'];
 const PREFS_KEY = 'hdc-library-explorer';
@@ -38,6 +38,7 @@ const SVG = {
   paste: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>',
   rename: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><line x1="12" y1="5" x2="12" y2="19"/><line x1="9" y1="19" x2="15" y2="19"/></svg>',
   plus: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  limit: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg>',
   open: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
 };
 
@@ -92,6 +93,26 @@ function readFileAsBase64(file) {
     reader.onerror = () => reject(reader.error || new Error('read failed'));
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * The move limit a folder name asks for: "Mate in 3", "mate-in-4", "M5", "Chiếu hết 3 nước",
+ * "Chiếu hết sau 2 nước" -> 3, 4, 5, 3, 2; 0 when the name says nothing about it.
+ */
+export function moveLimitFromFolderName(name) {
+  const text = String(name || '').normalize('NFC');
+  const patterns = [
+    /\bmate[\s_-]*in[\s_-]*(\d{1,3})\b/i,
+    /\bm(\d{1,2})\b/i,
+    /chi[eế]u\s*h[eế]t\s*(?:sau|trong)?\s*(\d{1,3})\s*n[uư][oớ]c/i,
+    /(\d{1,3})\s*n[uư][oớ]c\s*chi[eế]u\s*h[eế]t/i,
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    const n = m ? Number(m[1]) : 0;
+    if (Number.isInteger(n) && n >= 1 && n <= 100) return n;
+  }
+  return 0;
 }
 
 export function createLibraryExplorer({
@@ -666,6 +687,112 @@ export function createLibraryExplorer({
     });
   }
 
+  /** Exercises inside a folder and all of its subfolders. */
+  function exercisesUnder(folderId, includeSubfolders = true) {
+    const ids = includeSubfolders ? subtreeIds(folderId) : new Set([folderId]);
+    return lib().exercises.filter(e => ids.has(e.folderId || ''));
+  }
+
+  /**
+   * "Giới hạn số nước" for one or more exercise folders: one number per folder, pre-filled from
+   * names like "Mate in 3", else from the limit its exercises already share. Blank = until checkmate.
+   */
+  function editFolderMoveLimits(folderEntries) {
+    const folders = folderEntries
+      .filter(e => e.type === 'folder' && e.section === 'exercises')
+      .map(e => ({ id: e.id, name: e.name, depth: folderChain(e.id).length }));
+    if (folders.length === 0) return;
+    const initialValue = f => {
+      const fromName = moveLimitFromFolderName(f.name);
+      if (fromName) return String(fromName);
+      const limits = [...new Set(exercisesUnder(f.id).map(e => Number(e.maxMoves) || 0))];
+      return limits.length === 1 && limits[0] ? String(limits[0]) : '';
+    };
+    const rows = folders
+      .map(
+        (f, i) => `
+          <tr>
+            <td title="${escapeHtml(folderPathLabel('exercises', f.id))}"><div class="lx-ml-name">${SVG.folder}<span>${escapeHtml(f.name)}</span></div></td>
+            <td class="lx-ml-count" data-ml-count="${i}"></td>
+            <td><input type="number" class="input lx-ml-input" data-ml-index="${i}" min="1" max="100" step="1" value="${escapeHtml(initialValue(f))}" placeholder="${escapeHtml(tr('Chiếu hết', 'Mate'))}" aria-label="${escapeHtml(tr(`Số nước cho ${f.name}`, `Moves for ${f.name}`))}" /></td>
+          </tr>`,
+      )
+      .join('');
+    openModal({
+      title: folders.length === 1 ? tr(`Giới hạn số nước – ${folders[0].name}`, `Move limit – ${folders[0].name}`) : tr(`Giới hạn số nước cho ${folders.length} thư mục`, `Move limit for ${folders.length} folders`),
+      width: 520,
+      bodyHtml: `
+        <form id="lx-ml-form" class="lx-ml-form">
+          <p class="lx-ml-hint">${escapeHtml(
+            tr(
+              'Mọi bài tập trong thư mục sẽ dùng giới hạn này (học sinh phải chiếu hết trong số nước đó). Để trống = đánh đến khi chiếu hết, không giới hạn.',
+              'Every exercise in the folder gets this limit (students must mate within that many moves). Blank = play until checkmate, no limit.',
+            ),
+          )}</p>
+          <table class="lx-ml-table">
+            <thead><tr><th>${escapeHtml(tr('Thư mục', 'Folder'))}</th><th>${escapeHtml(tr('Bài tập', 'Exercises'))}</th><th>${escapeHtml(tr('Số nước', 'Moves'))}</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          <label class="lx-ml-sub"><input type="checkbox" id="lx-ml-sub" checked /> ${escapeHtml(tr('Áp dụng cho cả thư mục con', 'Include subfolders'))}</label>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-outline" id="lx-ml-cancel">${escapeHtml(tr('Hủy', 'Cancel'))}</button>
+            <button type="submit" class="btn btn-primary">${escapeHtml(tr('Áp dụng', 'Apply'))}</button>
+          </div>
+        </form>`,
+      onMount: (body, close) => {
+        const sub = body.querySelector('#lx-ml-sub');
+        const updateCounts = () => {
+          folders.forEach((f, i) => {
+            const n = exercisesUnder(f.id, sub.checked).length;
+            body.querySelector(`[data-ml-count="${i}"]`).textContent = tr(`${n} bài`, `${n}`);
+          });
+        };
+        updateCounts();
+        sub.addEventListener('change', updateCounts);
+        body.querySelector('#lx-ml-cancel').addEventListener('click', close);
+        body.querySelector('#lx-ml-form').addEventListener('submit', async e => {
+          e.preventDefault();
+          const plan = [];
+          for (const [i, f] of folders.entries()) {
+            const input = body.querySelector(`[data-ml-index="${i}"]`);
+            const raw = input.value.trim();
+            const n = raw === '' ? null : Number(raw);
+            if (n !== null && !(Number.isInteger(n) && n >= 1 && n <= 100)) {
+              showToast(tr('Giới hạn số nước đi phải là số nguyên từ 1 đến 100.', 'Move limit must be a whole number from 1 to 100.'), 'warning');
+              input.focus();
+              return;
+            }
+            plan.push({ ...f, maxMoves: n });
+          }
+          const includeSubfolders = sub.checked;
+          close();
+          // Parents first, so a selected subfolder keeps its own number
+          plan.sort((a, b) => a.depth - b.depth);
+          await runOp(tr('Đang đặt giới hạn số nước...', 'Setting move limits...'), async () => {
+            const done = [];
+            let last = null;
+            for (const f of plan) {
+              const res = await window.hdcStudio.setFolderMaxMoves({
+                owner: owner(),
+                folderId: f.id,
+                maxMoves: f.maxMoves,
+                includeSubfolders,
+                lang: getLang(),
+              });
+              if (!check(res)) break;
+              last = res;
+              done.push(`${f.name}: ${f.maxMoves ? tr(`${f.maxMoves} nước`, `${f.maxMoves} moves`) : tr('chiếu hết', 'mate')} (${Number(res.updated) || 0})`);
+            }
+            if (last) await applyLibrary(last);
+            if (done.length) showToast(tr(`Đã cập nhật giới hạn số nước — ${done.join('; ')}.`, `Move limits updated — ${done.join('; ')}.`), 'success', 6000);
+          });
+        });
+        body.querySelector('.lx-ml-input')?.focus();
+        body.querySelector('.lx-ml-input')?.select();
+      },
+    });
+  }
+
   async function switchOwner(nextOwner) {
     clipboard = null;
     backStack = [];
@@ -770,6 +897,14 @@ export function createLibraryExplorer({
       }
     }
     if (entry.type === 'section') return items;
+    const exFolders = entries.filter(e => e.type === 'folder' && e.section === 'exercises');
+    if (exFolders.length && exFolders.length === entries.length) {
+      items.push({
+        label: multi ? tr(`Giới hạn số nước cho ${exFolders.length} thư mục...`, `Move limit for ${exFolders.length} folders...`) : tr('Giới hạn số nước cho cả thư mục...', 'Move limit for whole folder...'),
+        icon: SVG.limit,
+        run: () => editFolderMoveLimits(exFolders),
+      });
+    }
     items.push('-');
     items.push({ label: tr('Cắt', 'Cut'), icon: SVG.cut, keys: 'Ctrl+X', run: cutSelection });
     if (!multi && entry.isContainer && clipboard) {

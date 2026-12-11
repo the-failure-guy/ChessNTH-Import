@@ -455,6 +455,23 @@ async function startRuntime({
       }),
     );
 
+    // Move limit for a whole exercises folder (e.g. "Mate in 3" -> 3); empty maxMoves clears it
+    handleIpc('library:folder-max-moves', (_event, { owner = '', folderId, maxMoves = null, includeSubfolders = true, lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const data = await api.setLibraryFolderMaxMoves({
+          serverUrl: sess.serverUrl,
+          token: sess.token,
+          owner,
+          folderId: String(folderId || ''),
+          maxMoves,
+          includeSubfolders,
+          lang,
+        });
+        return { library: data.library, owner: data.owner, updated: data.updated, maxMoves: data.maxMoves ?? null };
+      }),
+    );
+
     // Uploads Word / PDF files: `files` ([{ fileName, contentBase64 }], e.g. dropped in the explorer),
     // or, without them, the files picked in an open dialog
     handleIpc('library:document-upload', (_event, { owner = '', folderId = '', files, title, lang = 'vi' }) =>

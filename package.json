@@ -15,7 +15,7 @@
     "dev": "electron . --dev",
     "build:info": "node scripts/generate-build-info.mjs",
     "test": "node scripts/run-tests.mjs",
-    "test:unit": "node --test tests/chessLogic.test.mjs tests/chessbase.test.mjs tests/storage.test.mjs tests/updater.test.mjs",
+    "test:unit": "node --test tests/chessLogic.test.mjs tests/chessbase.test.mjs tests/libraryExplorer.test.mjs tests/storage.test.mjs tests/updater.test.mjs",
     "test:integration": "node --test tests/apiClient.test.mjs",
     "test:e2e": "node --test tests/electronE2e.test.mjs tests/updaterE2e.test.mjs",
     "prebuild:win": "node scripts/generate-build-info.mjs",

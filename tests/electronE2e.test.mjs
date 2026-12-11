@@ -345,7 +345,7 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     await cdp.waitFor('update toast shown', `document.getElementById('toast-container').innerText.includes('cập nhật')`);
 
     // 4c. Library explorer: new folder + inline rename, cut & paste an exercise into it, quick rename (F2), delete
-    const lxFolder = `E2E Explorer ${stamp}`;
+    const lxFolder = `E2E Explorer Mate in 3 ${stamp}`;
     const lxRenamed = `E2E Explorer Renamed Ex ${stamp}`;
     const lxItemText = name => `[...document.querySelectorAll('.lx-item')].find(r => r.innerText.includes(${JSON.stringify(name)}))`;
     // E2E_SCREENSHOT_DIR=<dir> saves screenshots of the explorer for a visual check
@@ -425,6 +425,43 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     assert.ok(lxFolderObj, 'explorer folder exists on the web');
     assert.equal(lxExObj?.folderId, lxFolderObj.id, 'cut & paste moved the exercise on the web');
     assert.ok(String(lxExObj?.fen).startsWith('6k1/5ppp/8/8/8/8/5PPP/R5K1 w'), 'rename keeps the position');
+    // Folder menu "Giới hạn số nước cho cả thư mục": "Mate in 3" pre-fills 3 and sets it on the exercises inside
+    const lxOrigMax = lxExObj.maxMoves ?? null;
+    const lxMaxOf = async () =>
+      (await fetch(`${baseUrl}/api/library`, { headers: { Authorization: `Bearer ${webLogin.token}` } }).then(r => r.json())).library.exercises.find(
+        e => e.id === lxExObj.id,
+      )?.maxMoves ?? null;
+    const lxOpenMoveLimit = async () => {
+      await cdp.evalJs(`${lxItemText(lxFolder)}.click();`);
+      await cdp.evalJs(`
+        const row = ${lxItemText(lxFolder)};
+        const r = row.getBoundingClientRect();
+        row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: r.left + 80, clientY: r.top + 10 }));
+      `);
+      await cdp.waitFor('move limit menu item', `[...document.querySelectorAll('.lx-menu-item')].find(b => b.innerText.includes('Giới hạn số nước'))`);
+      await cdp.evalJs(`[...document.querySelectorAll('.lx-menu-item')].find(b => b.innerText.includes('Giới hạn số nước')).click();`);
+      await cdp.waitFor('move limit dialog', `document.querySelector('#lx-ml-form .lx-ml-input')`);
+    };
+    await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }));`);
+    await cdp.waitFor('section root with the folder', lxItemText(lxFolder));
+    await lxOpenMoveLimit();
+    assert.equal(await cdp.evalJs(`return document.querySelector('#lx-ml-form .lx-ml-input').value;`), '3', '"Mate in 3" pre-fills 3 moves');
+    assert.equal(await cdp.evalJs(`return document.querySelector('[data-ml-count="0"]').innerText;`), '1 bài');
+    await snap('explorer-move-limit');
+    await cdp.evalJs(`document.querySelector('#lx-ml-form').requestSubmit();`);
+    await cdp.waitFor('move limit applied', `document.getElementById('toast-container').innerText.includes('Đã cập nhật giới hạn số nước')`);
+    assert.equal(await lxMaxOf(), 3, 'every exercise in the folder now has a 3-move limit');
+    // restore the exercise's own limit (blank = until checkmate)
+    await lxOpenMoveLimit();
+    await cdp.evalJs(`
+      document.querySelector('#lx-ml-form .lx-ml-input').value = ${JSON.stringify(lxOrigMax ? String(lxOrigMax) : '')};
+      document.querySelector('#lx-ml-form').requestSubmit();
+    `);
+    await cdp.waitFor('move limit restored', `!document.querySelector('#lx-ml-form')`);
+    for (let i = 0; i < 40 && (await lxMaxOf()) !== lxOrigMax; i += 1) await new Promise(r => setTimeout(r, 150));
+    assert.equal(await lxMaxOf(), lxOrigMax, 'move limit restored');
+    await cdp.evalJs(`${lxItemText(lxFolder)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));`);
+    await cdp.waitFor('inside folder after move limit', lxItemText(lxRenamed));
     // rename back, cut, go up, paste: the exercise returns to where it was
     await cdp.evalJs(`
       ${lxItemText(lxRenamed)}.click();

@@ -2405,3 +2405,55 @@ textarea {
     display: none;
   }
 }
+
+/* Explorer: "Giới hạn số nước" dialog for exercise folders */
+.lx-ml-hint {
+  margin: 0 0 12px;
+  color: var(--text-muted, #6b7280);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.lx-ml-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 12px;
+}
+.lx-ml-table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted, #6b7280);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+.lx-ml-table td {
+  padding: 6px;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+  vertical-align: middle;
+}
+.lx-ml-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.lx-ml-name .ico {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+.lx-ml-count {
+  white-space: nowrap;
+  color: var(--text-muted, #6b7280);
+  font-size: 13px;
+}
+.lx-ml-input {
+  width: 96px;
+}
+.lx-ml-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 4px;
+}

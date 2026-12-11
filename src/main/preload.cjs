@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('hdcStudio', {
   deleteExercise: payload => ipcRenderer.invoke('library:exercise-delete', payload),
   renameExercise: payload => ipcRenderer.invoke('library:exercise-rename', payload),
   bulkLibraryChange: payload => ipcRenderer.invoke('library:bulk', payload),
+  setFolderMaxMoves: payload => ipcRenderer.invoke('library:folder-max-moves', payload),
   uploadDocuments: payload => ipcRenderer.invoke('library:document-upload', payload),
   updateDocument: payload => ipcRenderer.invoke('library:document-update', payload),
   deleteDocument: payload => ipcRenderer.invoke('library:document-delete', payload),

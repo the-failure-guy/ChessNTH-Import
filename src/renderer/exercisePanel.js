@@ -340,7 +340,7 @@ export function createExercisePanel({
             <span class="field-label">${escapeHtml(tr('Mục tiêu hoàn thành bài tập:', 'Completion Goal:'))}</span>
             <label class="goal-option ${state.goal === 'check' ? 'selected' : ''}">
               <input type="radio" name="ex-goal" value="check" ${state.goal === 'check' ? 'checked' : ''} />
-              <span>${escapeHtml(tr('Đánh tới khi chiếu tướng', 'Play until check'))}</span>
+              <span>${escapeHtml(tr('Đánh đến khi chiếu hết', 'Play until checkmate'))}</span>
             </label>
             <label class="goal-option ${state.goal === 'moves' ? 'selected' : ''}">
               <input type="radio" name="ex-goal" value="moves" ${state.goal === 'moves' ? 'checked' : ''} />

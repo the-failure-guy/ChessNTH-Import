@@ -19,7 +19,7 @@ Windows desktop application strictly for **Administrator (Admin)** accounts of *
    - **Nhập từ PGN**: Mở file `.pgn` trên Windows hoặc dán PGN, chọn bất kỳ nước đi nào trong ván đấu để trích xuất ngay thành Bài tập hoặc Câu đố.
 3. **Tạo & đẩy Bài tập mô phỏng lên Kho bài tập web (`/api/library/exercises`)**:
    - Chọn kho đích (*Kho chung Quản trị viên* hoặc kho giáo viên) và chọn/tạo thư mục ngay trong ứng dụng (`POST /api/library/folders`).
-   - Đầy đủ tùy chọn khớp 100% hệ thống web: chế độ *Chấm điểm Stockfish / Tự do 2 phe*, diễn biến đáp án (hỗ trợ SAN, UCI, ký hiệu Tiếng Việt hoặc để trống cho Stockfish tự tính), *Chỉ nhận đúng nước trong đường đi (giống Lichess)*, mục tiêu *Đánh tới khi chiếu tướng* hoặc *Giới hạn số nước đi (1–100)*, và lời giải thích.
+   - Đầy đủ tùy chọn khớp 100% hệ thống web: chế độ *Chấm điểm Stockfish / Tự do 2 phe*, diễn biến đáp án (hỗ trợ SAN, UCI, ký hiệu Tiếng Việt hoặc để trống cho Stockfish tự tính), *Chỉ nhận đúng nước trong đường đi (giống Lichess)*, mục tiêu *Đánh đến khi chiếu hết* hoặc *Giới hạn số nước đi (1–100)*, và lời giải thích.
 4. **Tạo & đẩy Câu đố lên Kho câu đố web (`/api/library/puzzles`)**:
    - Đúng chuẩn Kho câu đố Lichess/ChessNTH: `FEN` trước nước mở đề của đối thủ, nước #1 là nước đối thủ, nước #2+ là lời giải của người chơi (tự gắn nhãn trực quan *Đề / Giải #1 / Đáp / Giải #2*), độ khó Elo (`400–3500`), chọn chủ đề theo nhóm kèm **Gợi ý chủ đề tự động** (`mateIn1..5`, `endgame`, `promotion`, `castling`, `enPassant`, ...).
 5. **Hàng đợi tải lên & Nhập hàng loạt (Offline Queue & Batch Import)**:

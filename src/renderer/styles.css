@@ -2457,3 +2457,165 @@ textarea {
   font-size: 13px;
   margin-bottom: 4px;
 }
+
+/* ChessBase picker: databases found on every drive */
+.cbp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cbp-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.cbp-bar .input {
+  flex: 1;
+}
+.cbp-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cbp-status span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cbp-spinner {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: cbp-spin 0.8s linear infinite;
+}
+@keyframes cbp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.cbp-list {
+  height: 380px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  outline: none;
+}
+.cbp-list:focus-visible {
+  border-color: var(--primary);
+}
+.cbp-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.3fr) minmax(200px, 2fr) 80px 90px 130px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 12px;
+  font-size: 13px;
+}
+.cbp-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.cbp-th {
+  all: unset;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.cbp-th.sorted {
+  color: var(--primary);
+}
+.cbp-head .cbp-th:nth-child(n + 3) {
+  text-align: right;
+}
+.cbp-item {
+  cursor: default;
+  border-bottom: 1px solid var(--bg-muted);
+  user-select: none;
+}
+.cbp-item:hover {
+  background: var(--bg-subtle);
+}
+.cbp-item.selected {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.cbp-item.disabled {
+  opacity: 0.6;
+}
+.cbp-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.cbp-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cbp-icon {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--navy-2);
+  color: #fff;
+  font-size: 15px;
+}
+.cbp-tag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--success-bg);
+  color: var(--success);
+}
+.cbp-tag.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.cbp-dir {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  color: var(--text-muted);
+}
+.cbp-num,
+.cbp-date {
+  text-align: right;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cbp-empty {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--text-muted);
+}
+.cbp-actions {
+  align-items: center;
+}
+.cbp-spacer {
+  flex: 1;
+}

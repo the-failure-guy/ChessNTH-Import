@@ -687,6 +687,95 @@ async function startRuntime({
     // The database last opened, so the renderer can read further pages or switch the text encoding
     let chessBasePath = '';
 
+    // Scan of every drive for databases: results are cached in chessbase-index.json, so the
+    // picker shows the last list at once while a fresh scan runs; progress goes to the renderer
+    const chessBaseIndexPath = path.join(dataDir, 'chessbase-index.json');
+    let chessBaseScan = null; // { controller, promise }
+
+    function readChessBaseIndex() {
+      try {
+        const saved = JSON.parse(fs.readFileSync(chessBaseIndexPath, 'utf8'));
+        return {
+          scannedAt: saved.scannedAt || null,
+          items: Array.isArray(saved.items) ? saved.items : [],
+          recent: Array.isArray(saved.recent) ? saved.recent : [],
+        };
+      } catch {
+        return { scannedAt: null, items: [], recent: [] };
+      }
+    }
+
+    function writeChessBaseIndex(next) {
+      try {
+        const tmp = `${chessBaseIndexPath}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(next));
+        fs.renameSync(tmp, chessBaseIndexPath);
+      } catch {}
+    }
+
+    function rememberRecentChessBase(cbhPath) {
+      const index = readChessBaseIndex();
+      index.recent = [cbhPath, ...index.recent.filter(p => p !== cbhPath)].slice(0, 10);
+      writeChessBaseIndex(index);
+    }
+
+    function sendScanEvent(payload) {
+      if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+        try {
+          mainWindow.webContents.send('chessbase:scan-event', payload);
+        } catch {}
+      }
+    }
+
+    async function startChessBaseScan() {
+      if (chessBaseScan) return;
+      const { scanForChessBase, defaultScanRoots } = await import('./chessbaseScanner.mjs');
+      const controller = new AbortController();
+      // HDC_CHESSBASE_SCAN_ROOTS (folders joined by the path delimiter) limits the scan, for tests
+      const envRoots = String(process.env.HDC_CHESSBASE_SCAN_ROOTS || '')
+        .split(path.delimiter)
+        .filter(Boolean);
+      const roots = envRoots.length ? envRoots : defaultScanRoots();
+      sendScanEvent({ type: 'start', roots });
+      const promise = scanForChessBase({
+        roots,
+        signal: controller.signal,
+        onFound: item => sendScanEvent({ type: 'found', item }),
+        onProgress: progress => sendScanEvent({ type: 'progress', ...progress }),
+      })
+        .then(result => {
+          const index = readChessBaseIndex();
+          const scannedAt = new Date().toISOString();
+          // a stopped scan only adds what it found; a full one replaces the list
+          const items = result.canceled
+            ? [...new Map([...index.items, ...result.items].map(item => [item.path, item])).values()]
+            : result.items;
+          writeChessBaseIndex({ ...index, scannedAt: result.canceled ? index.scannedAt : scannedAt, items });
+          sendScanEvent({ type: 'done', canceled: result.canceled, scannedDirs: result.scannedDirs, items, scannedAt });
+        })
+        .catch(err => sendScanEvent({ type: 'done', error: err?.message || String(err), items: readChessBaseIndex().items }))
+        .finally(() => {
+          chessBaseScan = null;
+        });
+      chessBaseScan = { controller, promise };
+    }
+
+    // Returns the cached list at once and starts a scan (unless one is running)
+    handleIpc('chessbase:scan', (_event, { start = true } = {}) =>
+      runIpc(async () => {
+        const index = readChessBaseIndex();
+        if (start) await startChessBaseScan();
+        return { ...index, scanning: Boolean(chessBaseScan) };
+      }),
+    );
+
+    handleIpc('chessbase:scan-cancel', () =>
+      runIpc(async () => {
+        chessBaseScan?.controller.abort();
+        return {};
+      }),
+    );
+
     async function readChessBaseFiles(cbhPath, lang) {
       const dir = path.dirname(cbhPath);
       const stem = path.basename(cbhPath, path.extname(cbhPath));
@@ -722,8 +811,30 @@ async function startRuntime({
 
     handleIpc('chessbase:open', (_event, args) =>
       runIpc(async () => {
-        const { title, lang = 'vi', encoding, start = 1, limit = 5000, reuse = false } = args || {};
+        const { title, lang = 'vi', encoding, start = 1, limit = 5000, reuse = false, filePath = '' } = args || {};
         let cbhPath = reuse ? chessBasePath : '';
+        // a database picked from the scanned list
+        if (!cbhPath && filePath) {
+          cbhPath = String(filePath);
+          const ext = path.extname(cbhPath).toLowerCase();
+          if (ext === '.cbv' || ext === '.cbz') {
+            throw new Error(
+              lang === 'en'
+                ? 'This is a compressed ChessBase archive (.cbv/.cbz). Unpack it in ChessBase first (File > Archive > Unpack), then open the .cbh file.'
+                : 'Đây là file nén ChessBase (.cbv/.cbz). Hãy giải nén trong ChessBase trước (File > Archive > Unpack) rồi mở file .cbh.',
+            );
+          }
+          if (!path.isAbsolute(cbhPath) || ext !== '.cbh') {
+            throw new Error(lang === 'en' ? 'Please choose a ChessBase .cbh file.' : 'Vui lòng chọn file ChessBase .cbh.');
+          }
+          if (!fs.existsSync(cbhPath)) {
+            throw new Error(
+              lang === 'en'
+                ? `${cbhPath} no longer exists (moved or deleted). Scan again to refresh the list.`
+                : `Không còn file ${cbhPath} (đã chuyển hoặc xóa). Hãy quét lại để cập nhật danh sách.`,
+            );
+          }
+        }
         if (!cbhPath) {
           const result = await dialog.showOpenDialog(mainWindow, {
             title: title || 'Open ChessBase database',
@@ -750,8 +861,10 @@ async function startRuntime({
         const { files, name } = await readChessBaseFiles(cbhPath, lang);
         const { readChessBaseDatabase } = await import('../shared/chessbase.mjs');
         const res = readChessBaseDatabase(files, { encoding, start, limit });
+        if (chessBasePath !== cbhPath) rememberRecentChessBase(cbhPath);
         chessBasePath = cbhPath;
         return {
+          filePath: cbhPath,
           canceled: false,
           fileName: `${name}.cbh`,
           total: res.total,

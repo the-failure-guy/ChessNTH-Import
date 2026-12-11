@@ -195,6 +195,11 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
   const { baseUrl, proc: webProc } = await startChessNthServer();
   const cdpPort = await getFreePort();
   const tmpDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdc-studio-e2e-'));
+  // the ChessBase picker scans only this folder: one database of 5 games (46-byte records after the header)
+  const cbScanDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hdc-cbscan-e2e-'));
+  fs.mkdirSync(path.join(cbScanDir, 'ChessBase'));
+  fs.writeFileSync(path.join(cbScanDir, 'ChessBase', 'E2E Mega.cbh'), Buffer.alloc(46 * 6));
+  fs.writeFileSync(path.join(cbScanDir, 'ChessBase', 'E2E Mega.cbg'), Buffer.alloc(26));
 
   // Create a regular non-admin user to verify the Electron login screen blocks them
   const stamp = Date.now() % 100000;
@@ -229,6 +234,7 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       env: {
         ...process.env,
         HDC_STUDIO_DATA_DIR: tmpDataDir,
+        HDC_CHESSBASE_SCAN_ROOTS: cbScanDir,
         ELECTRON_DISABLE_SECURITY_WARNINGS: '1',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -533,6 +539,15 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
     // 5. Open PGN Importer modal, parse Scholar's Mate, extract as Puzzle, enter Test-Solve mode, then create & push puzzle!
     await cdp.evalJs(`document.getElementById('btn-open-pgn').click();`);
     await cdp.waitFor('PGN modal open', `document.getElementById('pgn-textarea')`);
+    // "Mở ChessBase": the picker lists the databases the scan finds; Esc closes only the picker
+    await cdp.evalJs(`document.getElementById('pgn-open-cbh').click();`);
+    await cdp.waitFor(
+      'ChessBase picker lists the scanned database',
+      `[...document.querySelectorAll('.cbp-item')].some(r => r.innerText.includes('E2E Mega') && r.innerText.includes('5')) && document.getElementById('cbp-status').innerText.includes('Đã quét xong')`,
+    );
+    assert.equal(await cdp.evalJs(`return document.getElementById('cbp-open').disabled;`), false, 'the found database is selected');
+    await cdp.evalJs(`(document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));`);
+    await cdp.waitFor('picker closed, PGN modal still open', `!document.querySelector('.cbp') && document.getElementById('pgn-textarea')`);
     await cdp.evalJs(`
       document.getElementById('pgn-textarea').value = '1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# 1-0';
       document.getElementById('pgn-parse-btn').click();
@@ -822,6 +837,7 @@ test('Real Electron E2E: admin-only login, create & push exercise + puzzle, brow
       webProc.kill('SIGKILL');
     } catch {}
     fs.rmSync(tmpDataDir, { recursive: true, force: true });
+    fs.rmSync(cbScanDir, { recursive: true, force: true });
   }
 });
 

@@ -63,5 +63,13 @@ contextBridge.exposeInMainWorld('hdcStudio', {
   openTextFile: opts => ipcRenderer.invoke('dialog:open-text', opts || {}),
   // ChessBase database (.cbh): { reuse, start, limit, encoding } -> games + PGN
   openChessBase: opts => ipcRenderer.invoke('chessbase:open', opts || {}),
+  scanChessBase: opts => ipcRenderer.invoke('chessbase:scan', opts || {}),
+  cancelChessBaseScan: () => ipcRenderer.invoke('chessbase:scan-cancel'),
+  onChessBaseScan: callback => {
+    if (typeof callback !== 'function') return () => {};
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chessbase:scan-event', handler);
+    return () => ipcRenderer.removeListener('chessbase:scan-event', handler);
+  },
   saveTextFile: opts => ipcRenderer.invoke('dialog:save-text', opts || {}),
 });

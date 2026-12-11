@@ -7,6 +7,7 @@
 import { parseBatchImport, validateExerciseDraft, validatePuzzleDraft } from '../shared/chessLogic.mjs';
 import { getLang, pick, tr } from '../shared/i18n.mjs';
 import { PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
+import { pickChessBaseDatabase } from './chessBasePicker.js';
 import {
   ICONS,
   buildFolderOptions,
@@ -267,8 +268,11 @@ export function createQueuePanel({
 
         // ChessBase: one line per game, in the format of the selected item type
         body.querySelector('#batch-open-cbh').addEventListener('click', async () => {
+          const chosen = await pickChessBaseDatabase();
+          if (!chosen) return;
           const res = await window.hdcStudio.openChessBase({
             title: tr('Mở database ChessBase (.cbh)', 'Open ChessBase database (.cbh)'),
+            filePath: chosen.path || '',
             lang: getLang(),
           });
           if (!res.ok) {

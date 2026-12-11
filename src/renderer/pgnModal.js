@@ -4,6 +4,7 @@
  */
 import { parsePgnGames, suggestPuzzleThemes } from '../shared/chessLogic.mjs';
 import { getLang, tr } from '../shared/i18n.mjs';
+import { pickChessBaseDatabase } from './chessBasePicker.js';
 import { escapeHtml, openModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
 
 export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
@@ -184,10 +185,18 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
       let cbhBusy = false;
       async function loadChessBase({ reuse = false, start = 1 } = {}) {
         if (cbhBusy) return;
+        // a new database: pick it from the ones found on the computer (or browse for one)
+        let filePath = '';
+        if (!reuse) {
+          const chosen = await pickChessBaseDatabase();
+          if (!chosen) return;
+          filePath = chosen.path || '';
+        }
         cbhBusy = true;
         cbhInfo.textContent = tr('Đang đọc database ChessBase...', 'Reading ChessBase database...');
         const res = await window.hdcStudio.openChessBase({
           title: tr('Mở database ChessBase (.cbh)', 'Open ChessBase database (.cbh)'),
+          filePath,
           reuse,
           start,
           encoding: cbhEncoding.value,

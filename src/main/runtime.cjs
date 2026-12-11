@@ -6,9 +6,12 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, protocol, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, protocol, safeStorage, shell } = require('electron');
 
 const MAX_OPEN_TEXT_BYTES = 20 * 1024 * 1024;
+const MAX_CHESSBASE_FILE_BYTES = 1024 * 1024 * 1024;
+// The web server reads JSON bodies up to 25 MB: a base64 file of 18 MB fits
+const MAX_UPLOAD_DOCUMENT_BYTES = 18 * 1024 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -417,6 +420,147 @@ async function startRuntime({
       }),
     );
 
+    /* --- Library explorer: rename, bulk move/delete, curriculum documents --- */
+    handleIpc('library:exercise-rename', (_event, { owner = '', exerciseId, questionVi, questionEn = '', lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const data = await api.renameLibraryExercise({
+          serverUrl: sess.serverUrl,
+          token: sess.token,
+          owner,
+          exerciseId,
+          questionVi,
+          questionEn,
+          lang,
+        });
+        return { exercise: data.exercise, library: data.library, owner: data.owner };
+      }),
+    );
+
+    handleIpc('library:bulk', (_event, { owner = '', action, section, folderIds, itemIds, targetFolderId = '', lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const data = await api.bulkLibraryChange({
+          serverUrl: sess.serverUrl,
+          token: sess.token,
+          owner,
+          action,
+          section,
+          folderIds,
+          itemIds,
+          targetFolderId,
+          lang,
+        });
+        return { library: data.library, owner: data.owner, deleted: data.deleted, moved: data.moved };
+      }),
+    );
+
+    // Uploads Word / PDF files: `files` ([{ fileName, contentBase64 }], e.g. dropped in the explorer),
+    // or, without them, the files picked in an open dialog
+    handleIpc('library:document-upload', (_event, { owner = '', folderId = '', files, title, lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        let list = Array.isArray(files) ? files : null;
+        if (!list) {
+          const picked = await dialog.showOpenDialog(mainWindow, {
+            title: title || 'Upload documents',
+            properties: ['openFile', 'multiSelections'],
+            filters: [
+              { name: 'Word / PDF', extensions: ['pdf', 'docx', 'doc'] },
+              { name: 'All Files', extensions: ['*'] },
+            ],
+          });
+          if (picked.canceled || !picked.filePaths.length) return { canceled: true };
+          list = [];
+          for (const filePath of picked.filePaths) {
+            const stat = await fs.promises.stat(filePath);
+            if (stat.size > MAX_UPLOAD_DOCUMENT_BYTES) {
+              throw new Error(
+                lang === 'en'
+                  ? `${path.basename(filePath)} is too large (maximum 18 MB).`
+                  : `File ${path.basename(filePath)} quá lớn (tối đa 18 MB).`,
+              );
+            }
+            list.push({ fileName: path.basename(filePath), contentBase64: (await fs.promises.readFile(filePath)).toString('base64') });
+          }
+        }
+        let data = null;
+        const uploaded = [];
+        for (const file of list) {
+          if (Buffer.byteLength(String(file?.contentBase64 || ''), 'base64') > MAX_UPLOAD_DOCUMENT_BYTES) {
+            throw new Error(
+              lang === 'en' ? `${file.fileName} is too large (maximum 18 MB).` : `File ${file.fileName} quá lớn (tối đa 18 MB).`,
+            );
+          }
+          data = await api.uploadLibraryDocument({
+            serverUrl: sess.serverUrl,
+            token: sess.token,
+            owner,
+            folderId,
+            fileName: String(file.fileName || ''),
+            contentBase64: String(file.contentBase64 || ''),
+            lang,
+          });
+          uploaded.push(data.document);
+        }
+        return { canceled: false, uploaded, library: data?.library, owner: data?.owner };
+      }),
+    );
+
+    handleIpc('library:document-update', (_event, { owner = '', documentId, title, folderId, lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const data = await api.updateLibraryDocument({
+          serverUrl: sess.serverUrl,
+          token: sess.token,
+          owner,
+          documentId,
+          title,
+          folderId,
+          lang,
+        });
+        return { document: data.document, library: data.library, owner: data.owner };
+      }),
+    );
+
+    handleIpc('library:document-delete', (_event, { owner = '', documentId, lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const data = await api.deleteLibraryDocument({ serverUrl: sess.serverUrl, token: sess.token, owner, documentId, lang });
+        return { library: data.library, owner: data.owner };
+      }),
+    );
+
+    // Opens a document with the computer's default app (downloaded to a temp folder),
+    // or with saveAs, saves it where the user picks
+    handleIpc('library:document-open', (_event, { owner = '', documentId, fileName = '', saveAs = false, lang = 'vi' }) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const safeName = path.basename(String(fileName || 'document.pdf')).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_') || 'document.pdf';
+        // the library only holds Word / PDF: never hand anything else to the system's default app
+        if (!/\.(pdf|docx?)$/i.test(safeName)) {
+          throw new Error(lang === 'en' ? 'Only Word / PDF documents can be opened.' : 'Chỉ mở được tài liệu Word / PDF.');
+        }
+        let target;
+        if (saveAs) {
+          const result = await dialog.showSaveDialog(mainWindow, { defaultPath: safeName });
+          if (result.canceled || !result.filePath) return { canceled: true };
+          target = result.filePath;
+        } else {
+          const dir = path.join(app.getPath('temp'), 'huuduychess-studio-docs', String(documentId).replace(/[^\w-]/g, '_'));
+          await fs.promises.mkdir(dir, { recursive: true });
+          target = path.join(dir, safeName);
+        }
+        const bytes = await api.downloadLibraryDocument({ serverUrl: sess.serverUrl, token: sess.token, owner, documentId, lang });
+        await fs.promises.writeFile(target, bytes);
+        if (!saveAs) {
+          const openErr = await shell.openPath(target);
+          if (openErr) throw new Error(openErr);
+        }
+        return { canceled: false, fileName: path.basename(target) };
+      }),
+    );
+
     /* --- Puzzle library --- */
     handleIpc('puzzles:overview', (_event, { lang = 'vi' }) =>
       runIpc(async () => {
@@ -519,6 +663,95 @@ async function startRuntime({
         const raw = await fs.promises.readFile(filePath, 'utf8');
         const content = raw.replace(/^\uFEFF/, '');
         return { canceled: false, fileName: path.basename(filePath), content };
+      }),
+    );
+
+    /* --- ChessBase databases (.cbh + .cbg + .cbp + .cbt) --- */
+    // The database last opened, so the renderer can read further pages or switch the text encoding
+    let chessBasePath = '';
+
+    async function readChessBaseFiles(cbhPath, lang) {
+      const dir = path.dirname(cbhPath);
+      const stem = path.basename(cbhPath, path.extname(cbhPath));
+      const entries = await fs.promises.readdir(dir);
+      // companion files share the name; match the extension case-insensitively (Windows databases copied to Linux)
+      const find = ext =>
+        entries.find(name => name.toLowerCase() === `${stem}.${ext}`.toLowerCase()) ||
+        entries.find(name => name.toLowerCase().startsWith(stem.toLowerCase() + '.') && name.toLowerCase().endsWith(`.${ext}`));
+      const read = async ext => {
+        const name = find(ext);
+        if (!name) return null;
+        const full = path.join(dir, name);
+        const stat = await fs.promises.stat(full);
+        if (stat.size > MAX_CHESSBASE_FILE_BYTES) {
+          throw new Error(
+            lang === 'en'
+              ? `${name} is too large (maximum ${Math.round(MAX_CHESSBASE_FILE_BYTES / 1048576)} MB).`
+              : `File ${name} quá lớn (tối đa ${Math.round(MAX_CHESSBASE_FILE_BYTES / 1048576)} MB).`,
+          );
+        }
+        return new Uint8Array(await fs.promises.readFile(full));
+      };
+      const files = { cbh: await read('cbh'), cbg: await read('cbg'), cbp: await read('cbp'), cbt: await read('cbt') };
+      if (!files.cbh || !files.cbg) {
+        throw new Error(
+          lang === 'en'
+            ? `A ChessBase database needs both ${stem}.cbh and ${stem}.cbg in the same folder.`
+            : `Database ChessBase cần cả 2 file ${stem}.cbh và ${stem}.cbg trong cùng thư mục.`,
+        );
+      }
+      return { files, name: stem };
+    }
+
+    handleIpc('chessbase:open', (_event, args) =>
+      runIpc(async () => {
+        const { title, lang = 'vi', encoding, start = 1, limit = 5000, reuse = false } = args || {};
+        let cbhPath = reuse ? chessBasePath : '';
+        if (!cbhPath) {
+          const result = await dialog.showOpenDialog(mainWindow, {
+            title: title || 'Open ChessBase database',
+            properties: ['openFile'],
+            filters: [
+              { name: 'ChessBase (.cbh)', extensions: ['cbh', 'CBH'] },
+              { name: 'All Files', extensions: ['*'] },
+            ],
+          });
+          if (result.canceled || !result.filePaths.length) return { canceled: true };
+          cbhPath = result.filePaths[0];
+          const ext = path.extname(cbhPath).toLowerCase();
+          if (ext === '.cbv' || ext === '.cbz') {
+            throw new Error(
+              lang === 'en'
+                ? 'This is a compressed ChessBase archive (.cbv/.cbz). Unpack it in ChessBase first (File > Archive > Unpack), then open the .cbh file.'
+                : 'Đây là file nén ChessBase (.cbv/.cbz). Hãy giải nén trong ChessBase trước (File > Archive > Unpack) rồi mở file .cbh.',
+            );
+          }
+          if (!['.cbh', '.cbg', '.cbp', '.cbt', '.cba'].includes(ext)) {
+            throw new Error(lang === 'en' ? 'Please choose a ChessBase .cbh file.' : 'Vui lòng chọn file ChessBase .cbh.');
+          }
+        }
+        const { files, name } = await readChessBaseFiles(cbhPath, lang);
+        const { readChessBaseDatabase } = await import('../shared/chessbase.mjs');
+        const res = readChessBaseDatabase(files, { encoding, start, limit });
+        chessBasePath = cbhPath;
+        return {
+          canceled: false,
+          fileName: `${name}.cbh`,
+          total: res.total,
+          count: res.games.length,
+          start,
+          nextStart: res.nextStart,
+          skipped: res.skipped,
+          pgn: res.pgn,
+          games: res.games.map(g => ({
+            number: g.number,
+            headers: g.headers,
+            startFen: g.startFen,
+            mainLine: g.mainLine,
+            mainLineSan: g.mainLineSan,
+            warning: g.warning,
+          })),
+        };
       }),
     );
 

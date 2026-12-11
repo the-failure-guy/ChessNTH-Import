@@ -320,6 +320,88 @@ export async function deleteLibraryExercise({ serverUrl, token, owner = '', exer
   });
 }
 
+/** Renames an exercise without re-sending its position (needs a ChessNTH server with rename support). */
+export async function renameLibraryExercise({ serverUrl, token, owner = '', exerciseId, questionVi, questionEn = '', lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner(`/api/library/exercises/${encodeURIComponent(exerciseId)}`, owner), {
+    method: 'PUT',
+    token,
+    body: { questionVi, questionEn },
+    lang,
+  });
+}
+
+/** Moves or deletes several folders / items of one section at once: { action: 'move' | 'delete', ... }. */
+export async function bulkLibraryChange({ serverUrl, token, owner = '', action, section, folderIds = [], itemIds = [], targetFolderId = '', lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner('/api/library/bulk', owner), {
+    method: 'POST',
+    token,
+    body: { action, section, folderIds, itemIds, targetFolderId: targetFolderId || '' },
+    lang,
+    timeoutMs: 35000,
+  });
+}
+
+/* --- Curriculum documents (Word / PDF) in the library --- */
+
+export async function uploadLibraryDocument({ serverUrl, token, owner = '', folderId = '', fileName, title = '', contentBase64, lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner('/api/library/documents', owner), {
+    method: 'POST',
+    token,
+    body: { folderId: folderId || '', fileName, title, contentBase64 },
+    lang,
+    timeoutMs: 120000,
+  });
+}
+
+export async function updateLibraryDocument({ serverUrl, token, owner = '', documentId, title, folderId, lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner(`/api/library/documents/${encodeURIComponent(documentId)}`, owner), {
+    method: 'PUT',
+    token,
+    body: {
+      ...(title !== undefined ? { title } : {}),
+      ...(folderId !== undefined ? { folderId } : {}),
+    },
+    lang,
+  });
+}
+
+export async function deleteLibraryDocument({ serverUrl, token, owner = '', documentId, lang = 'vi' }) {
+  return requestJson(serverUrl, withOwner(`/api/library/documents/${encodeURIComponent(documentId)}`, owner), {
+    method: 'DELETE',
+    token,
+    lang,
+  });
+}
+
+/** Downloads a library document's file: returns its bytes. */
+export async function downloadLibraryDocument({ serverUrl, token, owner = '', documentId, lang = 'vi' }) {
+  const base = normalizeServerUrl(serverUrl, lang);
+  const endpoint = withOwner(`/api/library/documents/${encodeURIComponent(documentId)}/file`, owner);
+  const url = `${base}${endpoint}${endpoint.includes('?') ? '&' : '?'}download=1`;
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, 'Accept-Language': lang === 'en' ? 'en' : 'vi' },
+      signal: AbortSignal.timeout(120000),
+    });
+  } catch (err) {
+    throw new ApiError(
+      msg(lang, `Không tải được tài liệu từ máy chủ (${base}).`, `Could not download the document from the server (${base}).`),
+      { code: 'network_error', details: err?.message || String(err) },
+    );
+  }
+  if (!res.ok) {
+    let serverErr = '';
+    try {
+      serverErr = String((await res.json())?.error || '');
+    } catch {}
+    throw new ApiError(serverErr || msg(lang, `Lỗi máy chủ (HTTP ${res.status}).`, `Server error (HTTP ${res.status}).`), {
+      status: res.status,
+    });
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 /* ---------------------------------------------------------------------------
    Puzzle Library (/api/library/puzzles & /api/puzzles/overview)
    --------------------------------------------------------------------------- */

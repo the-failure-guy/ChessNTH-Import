@@ -503,6 +503,12 @@ export function createExercisePanel({
     syncFromBoard,
     loadExercise,
     resetForm,
+    /** A blank exercise that will be saved into this library folder. */
+    startNewInFolder(folderId = '') {
+      resetForm({ keepFolder: false });
+      state.folderId = folderId || '';
+      render();
+    },
     setTitle(title) {
       if (title && !state.titleVi) {
         state.titleVi = title;

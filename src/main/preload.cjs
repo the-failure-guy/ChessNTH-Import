@@ -38,6 +38,12 @@ contextBridge.exposeInMainWorld('hdcStudio', {
   createExercise: payload => ipcRenderer.invoke('library:exercise-create', payload),
   updateExercise: payload => ipcRenderer.invoke('library:exercise-update', payload),
   deleteExercise: payload => ipcRenderer.invoke('library:exercise-delete', payload),
+  renameExercise: payload => ipcRenderer.invoke('library:exercise-rename', payload),
+  bulkLibraryChange: payload => ipcRenderer.invoke('library:bulk', payload),
+  uploadDocuments: payload => ipcRenderer.invoke('library:document-upload', payload),
+  updateDocument: payload => ipcRenderer.invoke('library:document-update', payload),
+  deleteDocument: payload => ipcRenderer.invoke('library:document-delete', payload),
+  openDocument: payload => ipcRenderer.invoke('library:document-open', payload),
 
   // Puzzle library
   getPuzzlesOverview: opts => ipcRenderer.invoke('puzzles:overview', opts || {}),
@@ -54,5 +60,7 @@ contextBridge.exposeInMainWorld('hdcStudio', {
   getDrafts: () => ipcRenderer.invoke('drafts:get'),
   saveDrafts: items => ipcRenderer.invoke('drafts:save', items),
   openTextFile: opts => ipcRenderer.invoke('dialog:open-text', opts || {}),
+  // ChessBase database (.cbh): { reuse, start, limit, encoding } -> games + PGN
+  openChessBase: opts => ipcRenderer.invoke('chessbase:open', opts || {}),
   saveTextFile: opts => ipcRenderer.invoke('dialog:save-text', opts || {}),
 });

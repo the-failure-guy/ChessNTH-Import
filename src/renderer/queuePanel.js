@@ -153,6 +153,36 @@ export function createQueuePanel({
     render();
   }
 
+  /**
+   * ChessBase games as batch lines. Exercise: "FEN | Title | Moves | MaxMoves" (no move limit when the
+   * line ends in mate, so the goal is checkmate; otherwise the player's move count). Puzzle:
+   * "FEN | UCI moves | Elo | Themes", where move #1 is the opponent's (games with 2+ moves only).
+   */
+  function chessBaseGamesToBatchLines(games, kind) {
+    const clean = v => String(v || '').replace(/[|\r\n]+/g, ' ').trim();
+    const lines = [];
+    let skipped = 0;
+    for (const g of games || []) {
+      const h = g.headers || {};
+      const title = clean(
+        [h.Event, h.White, h.Black].find(v => v && v !== '?') || tr(`Ván ${g.number}`, `Game ${g.number}`),
+      );
+      if (kind === 'puzzle') {
+        if ((g.mainLine || []).length < 2) {
+          skipped += 1;
+          continue;
+        }
+        lines.push(`${g.startFen} | ${g.mainLine.join(' ')} | 1500 | `);
+      } else {
+        const san = g.mainLineSan || [];
+        const endsInMate = san.length > 0 && san[san.length - 1].includes('#');
+        const playerMoves = Math.ceil(san.length / 2);
+        lines.push(`${g.startFen} | ${title} | ${san.join(' ')} | ${endsInMate || !playerMoves ? '' : playerMoves}`);
+      }
+    }
+    return { lines, skipped };
+  }
+
   function openBatchImportModal() {
     const libState = getLibraryState();
     const currentOwner = libState.owner || '';
@@ -182,7 +212,10 @@ export function createQueuePanel({
         <div class="field-group">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
             <label class="field-label" style="margin:0;" for="batch-textarea">${escapeHtml(tr('Dán dữ liệu hoặc mở file (.txt, .csv, .json):', 'Paste data or open file (.txt, .csv, .json):'))}</label>
-            <button type="button" class="btn btn-xs btn-outline" id="batch-open-file">${escapeHtml(tr('Mở file từ máy tính', 'Open file from disk'))}</button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-xs btn-outline" id="batch-open-file">${escapeHtml(tr('Mở file từ máy tính', 'Open file from disk'))}</button>
+              <button type="button" class="btn btn-xs btn-outline" id="batch-open-cbh">${escapeHtml(tr('Nhập từ ChessBase (.cbh)', 'From ChessBase (.cbh)'))}</button>
+            </div>
           </div>
           <textarea id="batch-textarea" class="textarea mono" rows="8" placeholder=""></textarea>
           <div class="field-hint" id="batch-format-hint"></div>
@@ -230,6 +263,39 @@ export function createQueuePanel({
             return;
           }
           if (!res.canceled) textarea.value = res.content;
+        });
+
+        // ChessBase: one line per game, in the format of the selected item type
+        body.querySelector('#batch-open-cbh').addEventListener('click', async () => {
+          const res = await window.hdcStudio.openChessBase({
+            title: tr('Mở database ChessBase (.cbh)', 'Open ChessBase database (.cbh)'),
+            lang: getLang(),
+          });
+          if (!res.ok) {
+            showToast(res.error, 'danger', 6000);
+            return;
+          }
+          if (res.canceled) return;
+          const { lines, skipped } = chessBaseGamesToBatchLines(res.games, kindSel.value);
+          if (!lines.length) {
+            showToast(
+              kindSel.value === 'puzzle'
+                ? tr('Không có ván nào đủ 2 nước để làm câu đố (nước #1 là nước đối thủ).', 'No game has the 2+ moves a puzzle needs (move #1 is the opponent\'s).')
+                : tr('Database không có ván cờ nào đọc được.', 'No readable games in this database.'),
+              'warning',
+            );
+            return;
+          }
+          textarea.value = lines.join('\n');
+          const more = res.nextStart ? tr(` (mới đọc ${res.count}/${res.total} ván đầu)`, ` (first ${res.count}/${res.total} games)`) : '';
+          showToast(
+            tr(
+              `Đã đọc ${lines.length} ván từ ${res.fileName}${more}${skipped + res.skipped.length ? `, bỏ qua ${skipped + res.skipped.length}` : ''}. Kiểm tra rồi bấm "Thêm vào Hàng đợi".`,
+              `Read ${lines.length} games from ${res.fileName}${more}${skipped + res.skipped.length ? `, ${skipped + res.skipped.length} skipped` : ''}. Review, then click "Add to Queue".`,
+            ),
+            'success',
+            6000,
+          );
         });
 
         body.querySelector('#batch-cancel').addEventListener('click', close);

@@ -585,6 +585,23 @@ const repoBrowser = createRepoBrowser({
       'info',
     );
   },
+  onNewExerciseInFolder: async (folderId = '', owner = appState.libraryOwner) => {
+    if (owner !== appState.libraryOwner) {
+      await refreshLibrary(owner);
+      if (!appState.session) return;
+    }
+    appState.studioSnapshots.exercise = { startFen: INITIAL_FEN, recordedMoves: [], boardMode: 'setup', viewIndex: 0, orientation: null };
+    appState.activeTab = 'studio-exercise';
+    renderWorkspace();
+    exercisePanel.startNewInFolder(folderId);
+    const folder = (appState.library?.folders || []).find(f => f.id === folderId);
+    showToast(
+      folder
+        ? tr(`Bài tập mới sẽ được lưu vào thư mục "${folder.name}".`, `The new exercise will be saved to "${folder.name}".`)
+        : tr('Bài tập mới sẽ được lưu vào thư mục gốc của Kho bài tập.', 'The new exercise will be saved to the library root.'),
+      'info',
+    );
+  },
   onOpenPuzzleInStudio: (pz, { duplicate = false } = {}) => {
     const moves = Array.isArray(pz.moves) ? pz.moves : String(pz.moves || '').trim().split(/\s+/).filter(Boolean);
     appState.studioSnapshots.puzzle = {

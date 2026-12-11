@@ -1,6 +1,6 @@
 /**
- * PGN Import Modal: paste PGN or open a .pgn file from disk, step through moves,
- * and extract a position (+ continuation) into Exercise or Puzzle Studio.
+ * PGN Import Modal: paste PGN, open a .pgn file or a ChessBase database (.cbh) from disk,
+ * step through moves, and extract a position (+ continuation) into Exercise or Puzzle Studio.
  */
 import { parsePgnGames, suggestPuzzleThemes } from '../shared/chessLogic.mjs';
 import { getLang, tr } from '../shared/i18n.mjs';
@@ -13,18 +13,30 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
   let takePlies = studioKind === 'puzzle' ? 4 : 4;
 
   openModal({
-    title: tr('Nhập thế cờ / ván đấu từ PGN', 'Import Position / Game from PGN'),
+    title: tr('Nhập thế cờ / ván đấu từ PGN hoặc ChessBase', 'Import Position / Game from PGN or ChessBase'),
     width: 760,
     bodyHtml: `
       <div class="field-group">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
-          <label class="field-label" style="margin:0;" for="pgn-textarea">${tr('Dán nội dung PGN hoặc mở file .pgn:', 'Paste PGN text or open a .pgn file:')}</label>
-          <div style="display:flex;gap:6px;">
+          <label class="field-label" style="margin:0;" for="pgn-textarea">${tr('Dán PGN, mở file .pgn hoặc database ChessBase (.cbh):', 'Paste PGN, open a .pgn file or a ChessBase database (.cbh):')}</label>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-outline" id="pgn-open-file">${tr('Mở file .pgn', 'Open .pgn file')}</button>
+            <button type="button" class="btn btn-sm btn-outline" id="pgn-open-cbh">${tr('Mở ChessBase (.cbh)', 'Open ChessBase (.cbh)')}</button>
             <button type="button" class="btn btn-sm btn-primary" id="pgn-parse-btn">${tr('Phân tích PGN', 'Parse PGN')}</button>
           </div>
         </div>
         <textarea id="pgn-textarea" class="textarea mono" rows="4" placeholder="[Event &quot;...&quot;]&#10;1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+        <div id="cbh-bar" class="cbh-bar" style="display:none;">
+          <span id="cbh-info" class="field-hint" style="margin:0;"></span>
+          <label class="field-hint" style="margin:0;display:flex;align-items:center;gap:6px;">${tr('Bảng mã chữ:', 'Text encoding:')}
+            <select id="cbh-encoding" class="select" style="width:auto;height:28px;padding:2px 6px;">
+              <option value="windows-1252">Windows-1252 (${tr('mặc định', 'default')})</option>
+              <option value="windows-1258">Windows-1258 (${tr('Tiếng Việt', 'Vietnamese')})</option>
+              <option value="utf-8">UTF-8</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-xs btn-outline" id="cbh-more" style="display:none;"></button>
+        </div>
       </div>
       <div id="pgn-error" class="banner banner-danger" style="display:none;"></div>
       <div id="pgn-warning" class="banner banner-warning" style="display:none;"></div>
@@ -162,6 +174,55 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
         textarea.value = res.content;
         parseCurrentText();
       });
+
+      // ChessBase: the main process decodes the database into PGN (5000 games per page)
+      const cbhBar = body.querySelector('#cbh-bar');
+      const cbhInfo = body.querySelector('#cbh-info');
+      const cbhEncoding = body.querySelector('#cbh-encoding');
+      const cbhMore = body.querySelector('#cbh-more');
+      let cbhStart = 1;
+      let cbhBusy = false;
+      async function loadChessBase({ reuse = false, start = 1 } = {}) {
+        if (cbhBusy) return;
+        cbhBusy = true;
+        cbhInfo.textContent = tr('Đang đọc database ChessBase...', 'Reading ChessBase database...');
+        const res = await window.hdcStudio.openChessBase({
+          title: tr('Mở database ChessBase (.cbh)', 'Open ChessBase database (.cbh)'),
+          reuse,
+          start,
+          encoding: cbhEncoding.value,
+          lang: getLang(),
+        });
+        cbhBusy = false;
+        if (!res.ok) {
+          cbhInfo.textContent = '';
+          showToast(res.error, 'danger', 6000);
+          return;
+        }
+        if (res.canceled) {
+          if (!reuse) cbhInfo.textContent = '';
+          return;
+        }
+        cbhStart = start;
+        cbhBar.style.display = 'flex';
+        const end = res.nextStart ? res.nextStart - 1 : res.total;
+        cbhInfo.textContent = tr(
+          `${res.fileName}: ${res.count} ván (mục ${start}–${end} / ${res.total})${res.skipped.length ? `, bỏ qua ${res.skipped.length} ván không đọc được` : ''}.`,
+          `${res.fileName}: ${res.count} games (records ${start}–${end} / ${res.total})${res.skipped.length ? `, ${res.skipped.length} unreadable games skipped` : ''}.`,
+        );
+        cbhMore.style.display = res.nextStart ? '' : 'none';
+        cbhMore.textContent = tr(`Đọc tiếp từ ván ${res.nextStart}`, `Read on from game ${res.nextStart}`);
+        cbhMore.dataset.next = String(res.nextStart || '');
+        if (!res.count) {
+          showToast(tr('Database không có ván cờ nào đọc được.', 'No readable games in this database.'), 'warning');
+          return;
+        }
+        textarea.value = res.pgn;
+        parseCurrentText();
+      }
+      body.querySelector('#pgn-open-cbh').addEventListener('click', () => loadChessBase());
+      cbhEncoding.addEventListener('change', () => loadChessBase({ reuse: true, start: cbhStart }));
+      cbhMore.addEventListener('click', () => loadChessBase({ reuse: true, start: Number(cbhMore.dataset.next) || 1 }));
 
       body.querySelector('#pgn-parse-btn').addEventListener('click', parseCurrentText);
       gameSelect.addEventListener('change', () => {

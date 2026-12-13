@@ -69,7 +69,7 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:auto;">
               <button type="button" class="btn btn-sm btn-outline" id="pgn-use-fen-only">${tr('Chỉ lấy thế cờ hiện tại', 'Use current FEN only')}</button>
               <button type="button" class="btn btn-sm btn-primary" id="pgn-use-exercise">${tr('Nạp vào Bài tập (+ diễn biến)', 'Load as Exercise (+ line)')}</button>
-              <button type="button" class="btn btn-sm btn-success" id="pgn-use-puzzle">${tr('Nạp vào Câu đố (từ nước đối thủ vừa đi)', 'Load as Puzzle (from last move)')}</button>
+              <button type="button" class="btn btn-sm btn-success" id="pgn-use-puzzle">${tr('Nạp vào Thử thách (từ nước đối thủ vừa đi)', 'Load as Challenge (from last move)')}</button>
             </div>
           </div>
         </div>
@@ -130,12 +130,12 @@ export function openPgnImportModal({ studioKind = 'exercise', onApply }) {
         puzzleBtn.disabled = !canPuzzle;
         extractHint.textContent = canPuzzle
           ? tr(
-              `Câu đố: lấy thế cờ trước "${localizeSan(g.steps[selectedPly - 1].san)}" (nước đối thủ mở đề), tiếp theo là lời giải của người chơi.`,
-              `Puzzle: takes FEN before "${localizeSan(g.steps[selectedPly - 1].san)}" (opponent's setup move), followed by solver's winning moves.`,
+              `Thử thách: lấy thế cờ trước "${localizeSan(g.steps[selectedPly - 1].san)}" (nước đối thủ mở đề), tiếp theo là lời giải của người chơi.`,
+              `Challenge: takes FEN before "${localizeSan(g.steps[selectedPly - 1].san)}" (opponent's setup move), followed by solver's winning moves.`,
             )
           : tr(
-              'Để nạp thành Câu đố, hãy bấm chọn một nước đi (làm nước mở đề của đối thủ) mà phía sau còn ít nhất 1 nước giải.',
-              'To load as a Puzzle, select a move (as the opponent setup move) with at least 1 reply after it.',
+              'Để nạp thành Thử thách, hãy bấm chọn một nước đi (làm nước mở đề của đối thủ) mà phía sau còn ít nhất 1 nước giải.',
+              'To load as a Challenge, select a move (as the opponent setup move) with at least 1 reply after it.',
             );
       }
 

@@ -263,7 +263,7 @@ test('Full integration against live ChessNTH server: admin-only login, exercises
     await deleteLibraryExercise({ serverUrl: baseUrl, token: session.token, owner: teacherId, exerciseId: tEx.exercise.id });
     await deleteLibraryFolder({ serverUrl: baseUrl, token: session.token, owner: teacherId, folderId: tFolder.folder.id });
 
-    // 9. Create, read, list, update, and delete a Puzzle in Kho câu đố
+    // 9. Create, read, list, update, and delete a Puzzle in Kho thử thách
     const beforeOverview = await getPuzzlesOverview({ serverUrl: baseUrl, token: session.token });
     const beforeMate1 = beforeOverview.themes?.mateIn1 || 0;
 

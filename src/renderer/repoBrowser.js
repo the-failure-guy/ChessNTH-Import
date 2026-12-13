@@ -1,7 +1,7 @@
 /**
  * "Kho" page: the web library in three tabs.
  * - Bài tập / Giáo trình: libraryView.js (folders as cards, entries as a list).
- * - Câu đố (/api/library/puzzles): browse by theme, open by ID, edit in the Studio, delete.
+ * - Thử thách (/api/library/puzzles): browse by theme, open by ID, edit in the Studio, delete.
  */
 import { formatSanLine } from '../shared/chessLogic.mjs';
 import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
@@ -89,7 +89,7 @@ export function createRepoBrowser({
   async function openPuzzleById(id) {
     const clean = String(id || '').trim();
     if (!/^[0-9A-Za-z]{1,8}$/.test(clean)) {
-      showToast(tr('Mã câu đố không hợp lệ (VD: 008D5).', 'Invalid puzzle ID (e.g. 008D5).'), 'warning');
+      showToast(tr('Mã thử thách không hợp lệ (VD: 008D5).', 'Invalid challenge ID (e.g. 008D5).'), 'warning');
       return;
     }
     const res = await window.hdcStudio.getPuzzle({ puzzleId: clean, lang: getLang() });
@@ -118,7 +118,7 @@ export function createRepoBrowser({
     const counts = pzOverview?.themes || {};
     const total = pzOverview?.total ?? null;
     const groupObj = pzGroup ? EDITABLE_THEME_CATEGORIES.find(g => g.key === pzGroup) : null;
-    const themeTitle = pzTheme === 'all' ? tr('Tất cả câu đố', 'All puzzles') : PUZZLE_THEMES[pzTheme] ? pick(PUZZLE_THEMES[pzTheme].name) : pzTheme;
+    const themeTitle = pzTheme === 'all' ? tr('Tất cả thử thách', 'All challenges') : PUZZLE_THEMES[pzTheme] ? pick(PUZZLE_THEMES[pzTheme].name) : pzTheme;
 
     let body = '';
     if (!pzTheme && !pzGroup) {
@@ -126,7 +126,7 @@ export function createRepoBrowser({
         <section class="lib-section">
           <h3 class="lib-h">${escapeHtml(tr('Nhóm chủ đề', 'Theme groups'))}</h3>
           <div class="lib-folders">
-            ${folderCard('data-open-pz-theme="all"', tr('Tất cả câu đố', 'All puzzles'), total !== null ? tr(`${fmt(total)} câu đố`, `${fmt(total)} puzzles`) : '...')}
+            ${folderCard('data-open-pz-theme="all"', tr('Tất cả thử thách', 'All challenges'), total !== null ? tr(`${fmt(total)} thử thách`, `${fmt(total)} challenges`) : '...')}
             ${EDITABLE_THEME_CATEGORIES.map(g =>
               folderCard(`data-open-pz-group="${escapeHtml(g.key)}"`, pick(g.name), tr(`${g.themes.length} chủ đề`, `${g.themes.length} themes`)),
             ).join('')}
@@ -143,7 +143,7 @@ export function createRepoBrowser({
                 folderCard(
                   `data-open-pz-theme="${escapeHtml(k)}"`,
                   pick(PUZZLE_THEMES[k].name),
-                  counts[k] !== undefined ? tr(`${fmt(counts[k])} câu đố`, `${fmt(counts[k])} puzzles`) : pick(PUZZLE_THEMES[k].desc),
+                  counts[k] !== undefined ? tr(`${fmt(counts[k])} thử thách`, `${fmt(counts[k])} challenges`) : pick(PUZZLE_THEMES[k].desc),
                 ),
               )
               .join('')}
@@ -156,10 +156,10 @@ export function createRepoBrowser({
           <h3 class="lib-h">${escapeHtml(themeTitle)}</h3>
           ${
             !pzItems.length && !pzLoading && !pzError
-              ? `<div class="lib-empty">${escapeHtml(tr('Chưa có câu đố nào trong chủ đề này.', 'No puzzles in this theme yet.'))}</div>`
+              ? `<div class="lib-empty">${escapeHtml(tr('Chưa có thử thách nào trong chủ đề này.', 'No challenges in this theme yet.'))}</div>`
               : `<div class="lib-table" role="table">
                    <div class="lib-tr lib-thead" role="row">
-                     <span role="columnheader">${escapeHtml(tr('Câu đố', 'Puzzle'))}</span>
+                     <span role="columnheader">${escapeHtml(tr('Thử thách', 'Challenge'))}</span>
                      <span role="columnheader">Elo</span>
                      <span role="columnheader">${escapeHtml(tr('Chủ đề', 'Themes'))}</span>
                      <span role="columnheader">${escapeHtml(tr('Mã', 'ID'))}</span>
@@ -177,7 +177,7 @@ export function createRepoBrowser({
                            <span role="cell" class="lib-cell-name">
                              ${renderMiniBoardHtml(pz.fen, { afterFirstMove: movesArr[0] || '' })}
                              <span class="lib-name-text">
-                               <span class="lib-item-name">${escapeHtml(tr(`Câu ${idx + 1}`, `Puzzle ${idx + 1}`))}</span>
+                               <span class="lib-item-name">${escapeHtml(tr(`Câu ${idx + 1}`, `Challenge ${idx + 1}`))}</span>
                                <span class="lib-item-line">${escapeHtml(localizeSan(formatSanLine(pz.fen, movesArr) || movesArr.join(' ')))}</span>
                              </span>
                            </span>
@@ -197,7 +197,7 @@ export function createRepoBrowser({
           <div class="lib-more-row">
             ${
               pzLoading
-                ? `<span class="field-hint">${escapeHtml(tr('Đang tải câu đố...', 'Loading puzzles...'))}</span>`
+                ? `<span class="field-hint">${escapeHtml(tr('Đang tải thử thách...', 'Loading challenges...'))}</span>`
                 : pzNext
                   ? `<button type="button" class="btn btn-outline" id="repo-pz-more">${escapeHtml(tr('Tải thêm', 'Load more'))}</button>`
                   : ''
@@ -209,7 +209,7 @@ export function createRepoBrowser({
     return `
       <div class="lib-bar">
         <nav class="lib-crumbs" aria-label="${escapeHtml(tr('Vị trí', 'Location'))}">
-          <button type="button" class="lib-crumb${pzTheme || groupObj ? '' : ' current'}" id="pz-crumb-root">${escapeHtml(tr('Câu đố', 'Puzzles'))}</button>
+          <button type="button" class="lib-crumb${pzTheme || groupObj ? '' : ' current'}" id="pz-crumb-root">${escapeHtml(tr('Thử thách', 'Challenges'))}</button>
           ${groupObj ? `<span class="lib-crumb-sep" aria-hidden="true">/</span><button type="button" class="lib-crumb${pzTheme ? '' : ' current'}" data-open-pz-group="${escapeHtml(groupObj.key)}">${escapeHtml(pick(groupObj.name))}</button>` : ''}
           ${pzTheme ? `<span class="lib-crumb-sep" aria-hidden="true">/</span><span class="lib-crumb current">${escapeHtml(themeTitle)}</span>` : ''}
         </nav>
@@ -283,8 +283,8 @@ export function createRepoBrowser({
         const pz = pzById(btn.dataset.delPz);
         if (!pz) return;
         const ok = await confirmModal({
-          title: tr('Xóa câu đố trên web?', 'Delete web puzzle?'),
-          message: tr(`Xóa câu đố #${pz.id} khỏi kho câu đố trên web?`, `Delete puzzle #${pz.id} from the web puzzle bank?`),
+          title: tr('Xóa thử thách trên web?', 'Delete web challenge?'),
+          message: tr(`Xóa thử thách #${pz.id} khỏi kho thử thách trên web?`, `Delete challenge #${pz.id} from the web challenge bank?`),
           confirmLabel: tr('Xóa', 'Delete'),
           danger: true,
         });
@@ -296,7 +296,7 @@ export function createRepoBrowser({
         }
         pzItems = pzItems.filter(p => p.id !== pz.id);
         loadPuzzleOverview();
-        showToast(tr(`Đã xóa câu đố #${pz.id}.`, `Deleted puzzle #${pz.id}.`), 'success');
+        showToast(tr(`Đã xóa thử thách #${pz.id}.`, `Deleted challenge #${pz.id}.`), 'success');
         renderPuzzles();
       }),
     );
@@ -319,7 +319,7 @@ export function createRepoBrowser({
       <button type="button" role="tab" class="seg-btn ${subTab === key ? 'active' : ''}" aria-selected="${subTab === key}" data-repo-sub="${key}">
         ${escapeHtml(label)}${count !== null && count !== undefined ? ` <span class="seg-count">${escapeHtml(fmt(count))}</span>` : ''}
       </button>`;
-    bar.innerHTML = tab('exercises', tr('Bài tập', 'Exercises'), n.exercises) + tab('curriculum', tr('Giáo trình', 'Curriculum'), n.curriculum) + tab('puzzles', tr('Câu đố', 'Puzzles'), n.puzzles);
+    bar.innerHTML = tab('exercises', tr('Bài tập', 'Exercises'), n.exercises) + tab('curriculum', tr('Giáo trình', 'Curriculum'), n.curriculum) + tab('puzzles', tr('Thử thách', 'Challenges'), n.puzzles);
   }
 
   function mountTab() {
@@ -344,7 +344,7 @@ export function createRepoBrowser({
         <div class="page-head">
           <div>
             <h1 class="page-title">${escapeHtml(tr('Kho trên web', 'Web library'))}</h1>
-            <p class="page-sub">${escapeHtml(tr('Bài tập, giáo trình và câu đố đang có trên trang web.', 'Exercises, curriculum and puzzles on the website.'))}</p>
+            <p class="page-sub">${escapeHtml(tr('Bài tập, giáo trình và thử thách đang có trên trang web.', 'Exercises, curriculum and challenges on the website.'))}</p>
           </div>
           <div class="page-actions">
             <label class="page-head-field" ${subTab === 'puzzles' ? 'hidden' : ''}>

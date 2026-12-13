@@ -337,7 +337,7 @@ export async function chooseExerciseDestination({
     title: total > 1 ? tr(`Đẩy ${total} mục lên kho`, `Push ${total} items`) : tr('Đẩy lên kho', 'Push to the library'),
     intro: [
       tr(`${exerciseCount} bài tập`, `${exerciseCount} exercise(s)`),
-      puzzleCount ? tr(`${puzzleCount} câu đố (vào Kho câu đố)`, `${puzzleCount} puzzle(s) (to the puzzle bank)`) : '',
+      puzzleCount ? tr(`${puzzleCount} thử thách (vào Kho thử thách)`, `${puzzleCount} challenge(s) (to the challenge bank)`) : '',
     ]
       .filter(Boolean)
       .join(' · '),

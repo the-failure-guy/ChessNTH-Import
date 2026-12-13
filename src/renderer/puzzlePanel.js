@@ -167,8 +167,8 @@ export function createPuzzlePanel({
     }
     showToast(
       state.editingId
-        ? tr(`Đã cập nhật câu đố #${savedId} trên kho web!`, `Updated puzzle #${savedId} in web repository!`)
-        : tr(`Đã đẩy câu đố mới #${savedId} lên Kho câu đố web!`, `Uploaded new puzzle #${savedId} to web repository!`),
+        ? tr(`Đã cập nhật thử thách #${savedId} trên kho web!`, `Updated challenge #${savedId} in web repository!`)
+        : tr(`Đã đẩy thử thách mới #${savedId} lên Kho thử thách web!`, `Uploaded new challenge #${savedId} to web repository!`),
       'success',
     );
     await onRefreshPuzzles?.();
@@ -256,13 +256,13 @@ export function createPuzzlePanel({
       <div class="panel-card" style="height:100%;">
         <div class="panel-header">
           <h2 class="panel-title">
-            ${escapeHtml(state.editingId ? tr(`Sửa Câu Đố #${state.editingId} (Trên Web)`, `Edit Puzzle #${state.editingId} (On Web)`) : tr('Thông tin Câu Đố (Chuẩn Kho Lichess)', 'Puzzle Details (Lichess Bank Format)'))}
+            ${escapeHtml(state.editingId ? tr(`Sửa Thử Thách #${state.editingId} (Trên Web)`, `Edit Challenge #${state.editingId} (On Web)`) : tr('Thông tin Thử Thách (Chuẩn Kho Lichess)', 'Challenge Details (Lichess Bank Format)'))}
           </h2>
           <div class="panel-header-actions">
             <button type="button" class="btn btn-sm btn-outline" id="pz-open-library">${escapeHtml(tr('Mở từ kho web', 'Open from web library'))}</button>
             ${
               state.editingId
-                ? `<button type="button" class="btn btn-sm btn-outline" id="pz-new-mode">${escapeHtml(tr('+ Tạo câu đố mới', '+ New Puzzle'))}</button>`
+                ? `<button type="button" class="btn btn-sm btn-outline" id="pz-new-mode">${escapeHtml(tr('+ Tạo thử thách mới', '+ New Challenge'))}</button>`
                 : ''
             }
           </div>
@@ -271,7 +271,7 @@ export function createPuzzlePanel({
           ${errorMsg ? `<div class="banner banner-danger" id="pz-error-banner">${escapeHtml(errorMsg)}</div>` : ''}
 
           <div class="banner banner-info" style="font-size:12.5px;">
-            <div><strong>${escapeHtml(tr('Quy tắc Câu đố trên web:', 'Web Puzzle Format:'))}</strong> ${escapeHtml(
+            <div><strong>${escapeHtml(tr('Quy tắc Thử thách trên web:', 'Web Challenge Format:'))}</strong> ${escapeHtml(
               tr(
                 'Thế cờ (FEN) là vị trí TRƯỚC nước đi đầu tiên của đối thủ. Nước thứ 1 là nước đối thủ mở đề, nước thứ 2 trở đi là đáp án người giải.',
                 "FEN is the position BEFORE the opponent's first move. Move #1 is the opponent's setup move, Move #2+ are the solver's solution.",
@@ -294,7 +294,7 @@ export function createPuzzlePanel({
           </div>
 
           <div class="field-group">
-            <label class="field-label" for="pz-rating-input">${escapeHtml(tr(`Độ khó Elo (${PUZZLE_RATING_MIN} – ${PUZZLE_RATING_MAX}):`, `Puzzle Rating Elo (${PUZZLE_RATING_MIN} – ${PUZZLE_RATING_MAX}):`))}</label>
+            <label class="field-label" for="pz-rating-input">${escapeHtml(tr(`Độ khó Elo (${PUZZLE_RATING_MIN} – ${PUZZLE_RATING_MAX}):`, `Challenge Rating Elo (${PUZZLE_RATING_MIN} – ${PUZZLE_RATING_MAX}):`))}</label>
             <input type="number" id="pz-rating-input" class="input" min="${PUZZLE_RATING_MIN}" max="${PUZZLE_RATING_MAX}" step="1" value="${escapeHtml(state.rating)}" style="max-width:160px;" />
             <div class="elo-presets">
               ${ELO_PRESETS.map(
@@ -305,7 +305,7 @@ export function createPuzzlePanel({
 
           <div class="field-group">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;flex-wrap:wrap;">
-              <label class="field-label" style="margin:0;">${escapeHtml(tr(`Chủ đề / Thư mục Kho câu đố (${state.themes.size} đã chọn) *:`, `Themes / Puzzle Folders (${state.themes.size} selected) *:`))}</label>
+              <label class="field-label" style="margin:0;">${escapeHtml(tr(`Chủ đề / Thư mục Kho thử thách (${state.themes.size} đã chọn) *:`, `Themes / Challenge Folders (${state.themes.size} selected) *:`))}</label>
               <button type="button" class="btn btn-xs btn-outline" id="pz-auto-themes">${ICONS.spark} ${escapeHtml(tr('Gợi ý chủ đề tự động', 'Auto-Suggest Themes'))}</button>
             </div>
             <div class="selected-themes" id="pz-selected-themes">
@@ -340,8 +340,8 @@ export function createPuzzlePanel({
               busy
                 ? tr('Đang đẩy lên web...', 'Uploading...')
                 : state.editingId
-                  ? tr('Cập nhật Câu đố trên Web', 'Update Puzzle on Web')
-                  : tr('Đẩy lên Kho câu đố Web', 'Upload to Web Puzzle Library'),
+                  ? tr('Cập nhật Thử thách trên Web', 'Update Challenge on Web')
+                  : tr('Đẩy lên Kho thử thách Web', 'Upload to Web Challenge Library'),
             )}
           </button>
         </div>

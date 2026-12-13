@@ -642,8 +642,8 @@ export function validatePuzzleDraft(draft, lang = 'vi') {
       ok: false,
       error: msg(
         lang,
-        'Lời giải câu đố cần ít nhất 2 nước: nước đi đầu tiên của đối thủ, sau đó là nước giải của người chơi.',
-        "A puzzle line needs at least 2 moves: the opponent's setup move first, then the solver's answer.",
+        'Lời giải thử thách cần ít nhất 2 nước: nước đi đầu tiên của đối thủ, sau đó là nước giải của người chơi.',
+        "A challenge line needs at least 2 moves: the opponent's setup move first, then the solver's answer.",
       ),
     };
   }
@@ -685,7 +685,7 @@ export function validatePuzzleDraft(draft, lang = 'vi') {
   if (!themes.length) {
     return {
       ok: false,
-      error: msg(lang, 'Vui lòng chọn ít nhất một chủ đề cho câu đố.', 'Please select at least one puzzle theme.'),
+      error: msg(lang, 'Vui lòng chọn ít nhất một chủ đề cho thử thách.', 'Please select at least one challenge theme.'),
     };
   }
 

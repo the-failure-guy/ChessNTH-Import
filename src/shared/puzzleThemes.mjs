@@ -1,5 +1,5 @@
 /**
- * Puzzle themes of the "Câu đố" section (#/learn/puzzles), as on lichess.org/training/themes:
+ * Puzzle themes of the "Thử thách" section (#/learn/puzzles), as on lichess.org/training/themes:
  * names and descriptions in Vietnamese and English, from the Lichess translations
  * (OpenSource/lila-master/translation/{source,dest/vi-VN}/puzzleTheme.xml) and the categories of
  * modules/puzzle/src/main/PuzzleTheme.scala. "mix" is every puzzle.
@@ -678,18 +678,18 @@ export const PUZZLE_THEMES = {
   },
   "oneMove": {
     "name": {
-      "vi": "Câu đố một nước",
-      "en": "One-move puzzle"
+      "vi": "Thử thách một nước",
+      "en": "One-move challenge"
     },
     "desc": {
-      "vi": "Câu đố mà chỉ có một nước đi.",
-      "en": "A puzzle that is only one move long."
+      "vi": "Thử thách mà chỉ có một nước đi.",
+      "en": "A challenge that is only one move long."
     }
   },
   "short": {
     "name": {
-      "vi": "Câu đố ngắn",
-      "en": "Short puzzle"
+      "vi": "Thử thách ngắn",
+      "en": "Short challenge"
     },
     "desc": {
       "vi": "Thắng trong hai nước cờ.",
@@ -698,8 +698,8 @@ export const PUZZLE_THEMES = {
   },
   "long": {
     "name": {
-      "vi": "Câu đố dài",
-      "en": "Long puzzle"
+      "vi": "Thử thách dài",
+      "en": "Long challenge"
     },
     "desc": {
       "vi": "Thắng trong ba nước cờ.",
@@ -708,8 +708,8 @@ export const PUZZLE_THEMES = {
   },
   "veryLong": {
     "name": {
-      "vi": "Câu đố rất dài",
-      "en": "Very long puzzle"
+      "vi": "Thử thách rất dài",
+      "en": "Very long challenge"
     },
     "desc": {
       "vi": "Bốn nước cờ hoặc hơn để chiến thắng.",
@@ -722,8 +722,8 @@ export const PUZZLE_THEMES = {
       "en": "Master games"
     },
     "desc": {
-      "vi": "Câu đố từ các ván đấu của người có danh hiệu.",
-      "en": "Puzzles from games played by titled players."
+      "vi": "Thử thách từ các ván đấu của người có danh hiệu.",
+      "en": "Challenges from games played by titled players."
     }
   },
   "masterVsMaster": {
@@ -732,8 +732,8 @@ export const PUZZLE_THEMES = {
       "en": "Master vs Master games"
     },
     "desc": {
-      "vi": "Câu đố từ các ván đấu giữa hai kiện tướng.",
-      "en": "Puzzles from games between two titled players."
+      "vi": "Thử thách từ các ván đấu giữa hai kiện tướng.",
+      "en": "Challenges from games between two titled players."
     }
   },
   "superGM": {
@@ -742,8 +742,8 @@ export const PUZZLE_THEMES = {
       "en": "Super GM games"
     },
     "desc": {
-      "vi": "Câu đố từ những ván đấu đã được chơi bởi những kỳ thủ giỏi nhất trên thế giới.",
-      "en": "Puzzles from games played by the best players in the world."
+      "vi": "Thử thách từ những ván đấu đã được chơi bởi những kỳ thủ giỏi nhất trên thế giới.",
+      "en": "Challenges from games played by the best players in the world."
     }
   }
 };
@@ -988,10 +988,10 @@ export const CURRICULUM_PUZZLE_SETS = Object.freeze({
   pawn: Object.freeze({
     levelKey: 'pawn',
     theme: 'mateIn2',
-    name: Object.freeze({ vi: 'Câu đố: Chiếu hết trong 2 nước', en: 'Puzzles: Mate in 2' }),
+    name: Object.freeze({ vi: 'Thử thách: Chiếu hết trong 2 nước', en: 'Challenges: Mate in 2' }),
     desc: Object.freeze({
-      vi: 'Toàn bộ câu đố chiếu hết trong hai nước từ "Hành trình kì thủ".',
-      en: "Every mate-in-two puzzle from the Chess Player's Journey.",
+      vi: 'Toàn bộ thử thách chiếu hết trong hai nước từ "Hành trình kì thủ".',
+      en: "Every mate-in-two challenge from the Chess Player's Journey.",
     }),
   }),
 });

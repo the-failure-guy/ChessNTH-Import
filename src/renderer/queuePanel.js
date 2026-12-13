@@ -240,7 +240,7 @@ export function createQueuePanel({
             <label class="field-label" for="batch-kind">${escapeHtml(tr('Loại dữ liệu mặc định:', 'Default item type:'))}</label>
             <select id="batch-kind" class="select">
               <option value="exercise">${escapeHtml(tr('Bài tập mô phỏng (Kho bài tập)', 'Simulation Exercise (Exercise Library)'))}</option>
-              <option value="puzzle">${escapeHtml(tr('Câu đố (Kho câu đố)', 'Puzzle (Puzzle Library)'))}</option>
+              <option value="puzzle">${escapeHtml(tr('Thử thách (Kho thử thách)', 'Challenge (Challenge Library)'))}</option>
             </select>
           </div>
           <div class="field-group" id="batch-folder-wrap">
@@ -282,8 +282,8 @@ export function createQueuePanel({
           if (isPz) {
             textarea.placeholder = '6k1/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1 | g8f8 a1a8 | 1200 | mateIn1 backRankMate';
             hint.textContent = tr(
-              'Mỗi dòng 1 câu đố: "FEN | Chuỗi UCI | Elo | Chủ đề" (hoặc dán thẳng Lichess CSV / JSON array).',
-              'One puzzle per line: "FEN | UCI moves | Elo | Themes" (or Lichess CSV / JSON array).',
+              'Mỗi dòng 1 thử thách: "FEN | Chuỗi UCI | Elo | Chủ đề" (hoặc dán thẳng Lichess CSV / JSON array).',
+              'One challenge per line: "FEN | UCI moves | Elo | Themes" (or Lichess CSV / JSON array).',
             );
           } else {
             textarea.placeholder = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1 | Chiếu hết hàng cuối | Ra8# | 1 | strict';
@@ -325,7 +325,7 @@ export function createQueuePanel({
           if (!lines.length) {
             showToast(
               kindSel.value === 'puzzle'
-                ? tr('Không có ván nào đủ 2 nước để làm câu đố (nước #1 là nước đối thủ).', 'No game has the 2+ moves a puzzle needs (move #1 is the opponent\'s).')
+                ? tr('Không có ván nào đủ 2 nước để làm thử thách (nước #1 là nước đối thủ).', 'No game has the 2+ moves a challenge needs (move #1 is the opponent\'s).')
                 : tr('Database không có ván cờ nào đọc được.', 'No readable games in this database.'),
               'warning',
             );
@@ -500,7 +500,7 @@ export function createQueuePanel({
               list.length === 0
                 ? `<div class="empty-state">${escapeHtml(
                     tr(
-                      'Chưa có bài tập hoặc câu đố nào trong Hàng đợi. Bạn có thể bấm "Lưu vào Hàng đợi" từ Studio hoặc dùng "Nhập hàng loạt".',
+                      'Chưa có bài tập hoặc thử thách nào trong Hàng đợi. Bạn có thể bấm "Lưu vào Hàng đợi" từ Studio hoặc dùng "Nhập hàng loạt".',
                       'No drafts in queue yet. Click "Add to Queue" in the Studio or use "Batch Import".',
                     ),
                   )}</div>`
@@ -527,7 +527,7 @@ export function createQueuePanel({
                         const check = isPz ? validatePuzzleDraft(item, getLang()) : validateExerciseDraft(item, getLang());
                         const firstOppMove = isPz ? pzMoves[0] || '' : '';
                         const title = isPz
-                          ? `${tr('Câu đố', 'Puzzle')} · Elo ${item.rating || 1500}`
+                          ? `${tr('Thử thách', 'Challenge')} · Elo ${item.rating || 1500}`
                           : item.titleVi || tr('(Chưa đặt tên)', '(Untitled)');
                         const sub = isPz
                           ? `${localizeSan(formatSanLine(item.fen, pzMoves) || pzMoves.join(' '))} · ${pzThemes.map(t => (PUZZLE_THEMES[t] ? pick(PUZZLE_THEMES[t].name) : t)).join(', ')}`
@@ -548,7 +548,7 @@ export function createQueuePanel({
                               ${renderMiniBoardHtml(item.fen, { afterFirstMove: firstOppMove })}
                               <div class="item-row-text">
                                 <div class="item-row-title">
-                                  <span class="badge ${isPz ? 'badge-success' : 'badge-primary'}">${escapeHtml(isPz ? tr('Câu đố', 'Puzzle') : tr('Bài tập', 'Exercise'))}</span>
+                                  <span class="badge ${isPz ? 'badge-success' : 'badge-primary'}">${escapeHtml(isPz ? tr('Thử thách', 'Challenge') : tr('Bài tập', 'Exercise'))}</span>
                                   <span>${escapeHtml(title)}</span>
                                   ${statusBadge}
                                 </div>

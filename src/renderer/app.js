@@ -437,7 +437,7 @@ const boardStudio = createBoardStudio({
       renderWorkspace();
       if (payload.themes?.length) puzzlePanel.setThemes(payload.themes);
       puzzlePanel.syncFromBoard();
-      showToast(tr('Đã nạp thế cờ và lời giải từ PGN vào Studio Câu đố.', 'Loaded position & moves from PGN into Puzzle Studio.'), 'success');
+      showToast(tr('Đã nạp thế cờ và lời giải từ PGN vào Studio Thử thách.', 'Loaded position & moves from PGN into Challenge Studio.'), 'success');
     } else {
       appState.studioSnapshots.exercise = {
         startFen: payload.fen || INITIAL_FEN,
@@ -502,8 +502,8 @@ function openPuzzleInStudio(pz, { duplicate = false } = {}) {
   puzzlePanel.loadPuzzle(pz, { editingId: duplicate ? null : pz.id });
   showToast(
     duplicate
-      ? tr(`Đã nhân bản câu đố #${pz.id} vào Studio.`, `Duplicated puzzle #${pz.id} into Studio.`)
-      : tr(`Đã mở câu đố #${pz.id} vào Studio để chỉnh sửa.`, `Loaded puzzle #${pz.id} into Studio for editing.`),
+      ? tr(`Đã nhân bản thử thách #${pz.id} vào Studio.`, `Duplicated challenge #${pz.id} into Studio.`)
+      : tr(`Đã mở thử thách #${pz.id} vào Studio để chỉnh sửa.`, `Loaded challenge #${pz.id} into Studio for editing.`),
     'info',
   );
 }
@@ -550,7 +550,7 @@ const puzzlePanel = createPuzzlePanel({
     const id = draft.draftId || `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const next = [...appState.drafts.filter(d => d.draftId !== id), { ...draft, draftId: id, status: 'pending', error: '' }];
     await saveDrafts(next);
-    showToast(tr('Đã lưu câu đố vào Hàng đợi tải lên.', 'Saved puzzle to Upload Queue.'), 'success');
+    showToast(tr('Đã lưu thử thách vào Hàng đợi tải lên.', 'Saved challenge to Upload Queue.'), 'success');
   },
   onDraftUploaded: markDraftUploaded,
   onResetStudio: () => {
@@ -679,7 +679,7 @@ function renderLoginScreen() {
           <img src="../../assets/icon.svg" alt="HuuDuyChess Studio" />
           <div>
             <h1 class="login-title">HuuDuyChess Studio</h1>
-            <p class="login-subtitle">${escapeHtml(tr('Ứng dụng tạo bài tập & câu đố mô phỏng ván cờ', 'Windows Studio for Chess Exercises & Puzzles'))}</p>
+            <p class="login-subtitle">${escapeHtml(tr('Ứng dụng tạo bài tập & thử thách mô phỏng ván cờ', 'Windows Studio for Chess Exercises & Challenges'))}</p>
           </div>
         </div>
 
@@ -857,7 +857,7 @@ function renderWorkspace() {
         </div>
         <nav class="nav-tabs" role="tablist" aria-label="${escapeHtml(tr('Chức năng', 'Sections'))}">
           ${navTab('studio-exercise', tr('Bài tập', 'Exercise'))}
-          ${navTab('studio-puzzle', tr('Câu đố', 'Puzzle'))}
+          ${navTab('studio-puzzle', tr('Thử thách', 'Challenge'))}
           ${navTab(
             'queue',
             tr('Hàng đợi', 'Queue'),

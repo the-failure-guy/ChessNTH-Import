@@ -1,6 +1,6 @@
 # HuuDuyChess Studio (Windows Admin Desktop App)
 
-Ứng dụng Windows dành riêng cho **Quản trị viên (Admin)** của nền tảng **HuuDuyChess (`ChessNTH`)** để thiết lập thế cờ, mô phỏng ván cờ, tạo **Bài tập mô phỏng** và **Câu đố**, sau đó đẩy trực tiếp lên **Kho quản lý bài tập & Kho câu đố** của hệ thống web.
+Ứng dụng Windows dành riêng cho **Quản trị viên (Admin)** của nền tảng **HuuDuyChess (`ChessNTH`)** để thiết lập thế cờ, mô phỏng ván cờ, tạo **Bài tập mô phỏng** và **Thử thách**, sau đó đẩy trực tiếp lên **Kho quản lý bài tập & Kho thử thách** của hệ thống web.
 
 Windows desktop application strictly for **Administrator (Admin)** accounts of **HuuDuyChess (`ChessNTH`)** to set up chess positions, record simulation lines, create **Simulation Exercises** and **Puzzles**, and upload them directly to the web system's **Exercise Library & Puzzle Repository**.
 
@@ -15,23 +15,23 @@ Windows desktop application strictly for **Administrator (Admin)** accounts of *
 2. **Bàn cờ Studio trực quan (3 chế độ)**:
    - **1. Đặt thế cờ (Setup)**: Kéo thả hoặc bấm đặt 12 loại quân cờ, chuột phải/công cụ xóa quân, đặt sẵn *Bàn đầu / 2 Vua / Xóa hết*, xoay bàn cờ, chọn phe đi trước, quyền nhập thành (`K Q k q`), bắt tốt qua đường (`EP`), đồng bộ 2 chiều với mã **FEN** và kiểm tra luật cờ tức thì.
    - **2. Ghi nước đi mô phỏng (Record & Simulate)**: Đi quân hợp lệ trực tiếp trên bàn cờ (có hộp thoại chọn quân phong cấp, chuẩn hóa nhập thành UCI), phát lại hoạt ảnh từng nước, đi lại (Undo), và bấm **Gợi ý Stockfish** (gọi `POST /api/engine/hints` của Admin trên máy chủ web) để xem mũi tên & biến tốt nhất.
-   - **3. Chơi thử (Test Solve)**: Giải thử bài tập / câu đố ngay trong ứng dụng trước khi đẩy lên web.
-   - **Nhập từ PGN**: Mở file `.pgn` trên Windows hoặc dán PGN, chọn bất kỳ nước đi nào trong ván đấu để trích xuất ngay thành Bài tập hoặc Câu đố.
+   - **3. Chơi thử (Test Solve)**: Giải thử bài tập / thử thách ngay trong ứng dụng trước khi đẩy lên web.
+   - **Nhập từ PGN**: Mở file `.pgn` trên Windows hoặc dán PGN, chọn bất kỳ nước đi nào trong ván đấu để trích xuất ngay thành Bài tập hoặc Thử thách.
    - **Đọc database ChessBase (`.cbh`)**: bấm *Mở ChessBase (.cbh)* trong hộp thoại Nhập PGN (cần các file `.cbh`, `.cbg`, `.cbp`, `.cbt` cùng tên trong một thư mục). Ứng dụng giải mã ván cờ, thế cờ đặt sẵn và biến phụ thành PGN; đọc 5000 ván mỗi lượt (*Đọc tiếp*), chọn bảng mã chữ Windows-1252 / Windows-1258 / UTF-8. File nén `.cbv`/`.cbz` cần giải nén trong ChessBase trước; ván Chess960 và chú thích (`.cba`) chưa được đọc.
 3. **Tạo & đẩy Bài tập mô phỏng lên Kho bài tập web (`/api/library/exercises`)**:
    - Chọn kho đích (*Kho chung Quản trị viên* hoặc kho giáo viên) và chọn/tạo thư mục ngay trong ứng dụng (`POST /api/library/folders`).
    - Đầy đủ tùy chọn khớp 100% hệ thống web: chế độ *Chấm điểm Stockfish / Tự do 2 phe*, diễn biến đáp án (hỗ trợ SAN, UCI, ký hiệu Tiếng Việt hoặc để trống cho Stockfish tự tính), *Chỉ nhận đúng nước trong đường đi (giống Lichess)*, mục tiêu *Đánh đến khi chiếu hết* hoặc *Giới hạn số nước đi (1–100)*, và lời giải thích.
-4. **Tạo & đẩy Câu đố lên Kho câu đố web (`/api/library/puzzles`)**:
-   - Đúng chuẩn Kho câu đố Lichess/ChessNTH: `FEN` trước nước mở đề của đối thủ, nước #1 là nước đối thủ, nước #2+ là lời giải của người chơi (tự gắn nhãn trực quan *Đề / Giải #1 / Đáp / Giải #2*), độ khó Elo (`400–3500`), chọn chủ đề theo nhóm kèm **Gợi ý chủ đề tự động** (`mateIn1..5`, `endgame`, `promotion`, `castling`, `enPassant`, ...).
+4. **Tạo & đẩy Thử thách lên Kho thử thách web (`/api/library/puzzles`)**:
+   - Đúng chuẩn Kho thử thách Lichess/ChessNTH: `FEN` trước nước mở đề của đối thủ, nước #1 là nước đối thủ, nước #2+ là lời giải của người chơi (tự gắn nhãn trực quan *Đề / Giải #1 / Đáp / Giải #2*), độ khó Elo (`400–3500`), chọn chủ đề theo nhóm kèm **Gợi ý chủ đề tự động** (`mateIn1..5`, `endgame`, `promotion`, `castling`, `enPassant`, ...).
 5. **Hàng đợi tải lên & Nhập hàng loạt (Offline Queue & Batch Import)**:
    - Lưu bản nháp nội bộ ngay cả khi chưa đẩy, hỗ trợ nhập hàng loạt từ danh sách `FEN | ...`, file CSV Lichess, JSON hoặc **database ChessBase (`.cbh`)** (mỗi ván thành 1 bài tập: ván kết thúc bằng chiếu hết → mục tiêu *Đánh đến khi chiếu hết*, còn lại → giới hạn số nước của người chơi), xuất bản nháp `.json` dự phòng và đẩy hàng loạt lên web có thanh tiến trình.
 6. **Quản lý Kho trên Web trực tiếp trong ứng dụng**:
-   - **Kho** gọn trong 3 tab *Bài tập / Giáo trình / Câu đố*: đường dẫn thư mục, tìm kiếm trong thư mục và thư mục con, thư mục dạng thẻ chia lưới đều, danh sách bài / tài liệu với nút *Sửa* / *Mở* và menu "⋯" (đổi tên, di chuyển, nhân bản, xóa), *Giới hạn số nước* cho nhiều thư mục cùng lúc (tự điền theo tên "Mate in N"), kéo thả file Word / PDF để tải lên Giáo trình, chuyển giữa kho chung và kho giáo viên.
+   - **Kho** gọn trong 3 tab *Bài tập / Giáo trình / Thử thách*: đường dẫn thư mục, tìm kiếm trong thư mục và thư mục con, thư mục dạng thẻ chia lưới đều, danh sách bài / tài liệu với nút *Sửa* / *Mở* và menu "⋯" (đổi tên, di chuyển, nhân bản, xóa), *Giới hạn số nước* cho nhiều thư mục cùng lúc (tự điền theo tên "Mate in N"), kéo thả file Word / PDF để tải lên Giáo trình, chuyển giữa kho chung và kho giáo viên.
    - Trước khi đẩy bài tập lên, app hỏi đẩy vào thư mục nào (chọn trong danh sách hoặc tạo thư mục mới ngay trong hộp thoại).
-   - Nút **Mở từ kho web** trong Studio Bài tập / Câu đố: chọn bài tập (tìm theo tên, thư mục, mã) hoặc câu đố (theo mã hoặc danh sách) có sẵn trên web để sửa ngay hoặc nhân bản.
+   - Nút **Mở từ kho web** trong Studio Bài tập / Thử thách: chọn bài tập (tìm theo tên, thư mục, mã) hoặc thử thách (theo mã hoặc danh sách) có sẵn trên web để sửa ngay hoặc nhân bản.
    - **Hàng đợi**: ô số liệu chờ đẩy / đã đẩy / cần sửa, nút *Dọn hàng đợi* xóa nhanh mục đã đẩy, mục lỗi / thiếu thông tin hoặc tất cả.
-   - **Kho câu đố** (duyệt theo nhóm chủ đề, mở theo mã câu đố, tải thêm, xóa).
-   - Bấm **Sửa trong Studio** để nạp bất kỳ bài tập/câu đố nào đang có trên web vào bàn cờ trực quan để chỉnh sửa và cập nhật lại.
+   - **Kho thử thách** (duyệt theo nhóm chủ đề, mở theo mã thử thách, tải thêm, xóa).
+   - Bấm **Sửa trong Studio** để nạp bất kỳ bài tập/thử thách nào đang có trên web vào bàn cờ trực quan để chỉnh sửa và cập nhật lại.
 7. **Ký hiệu nước đi tiếng Việt như trên web** (Vua V, Hậu H, Xe X, Tượng T, Mã M; vd Mf3, Txe5+, e8=H) ở mọi chỗ hiển thị nước đi, kể cả gợi ý Stockfish. Ô đáp án nhận cả kiểu gõ tiếng Việt (Ma4, Xe4, e8=H). Dữ liệu gửi lên web và mã FEN vẫn giữ chuẩn quốc tế. Đổi trong menu ☰ › *Ký hiệu nước đi*.
 8. **Quét database ChessBase** trên mọi ổ đĩa chỉ liệt kê database như trong ChessBase; file nén .cbv/.cbz, database thiếu .cbg, database trống và file nội bộ của chương trình (AppData, Temp, Program Files...) được ẩn, xem lại bằng ô *Hiện cả mục ChessBase không liệt kê*.
 9. **Tự động tìm & cập nhật theo commit mới nhất trên GitHub (GitHub Commit Auto-Update)**:
@@ -95,12 +95,12 @@ npm run test:e2e         # Kiểm thử giao diện Electron thực tế qua CDP
 | `src/main/apiClient.mjs` | Giao tiếp HTTP với máy chủ `ChessNTH` (Admin Login, Library Exercises/Folders, Library Puzzles, Stockfish Hints) |
 | `src/main/storage.mjs` | Lưu cấu hình, phiên Admin & GitHub Token mã hóa (`safeStorage`) và hàng đợi bản nháp nguyên tử |
 | `src/shared/build-info.json` | Thông tin phiên bản, commit SHA, nhánh & repository GitHub nhúng trong bản build |
-| `src/shared/chessLogic.mjs` | Kiểm tra FEN, phân tích nước đi (UCI/SAN/Tiếng Việt), đọc PGN, nhập hàng loạt, gợi ý chủ đề câu đố |
+| `src/shared/chessLogic.mjs` | Kiểm tra FEN, phân tích nước đi (UCI/SAN/Tiếng Việt), đọc PGN, nhập hàng loạt, gợi ý chủ đề thử thách |
 | `src/shared/chessbase.mjs` | Đọc database ChessBase (`.cbh` + `.cbg` + `.cbp` + `.cbt`) thành PGN (xem `THIRD_PARTY_NOTICES.md`) |
 | `src/renderer/libraryView.js` | Kho Bài tập / Giáo trình (thư mục dạng thẻ + danh sách) |
 | `src/renderer/pushDestinationModal.js` | Hộp thoại chọn thư mục (đẩy bài lên kho, di chuyển) |
-| `src/shared/puzzleThemes.mjs` | Danh mục chủ đề câu đố song ngữ khớp 100% `ChessNTH` |
-| `src/renderer/*.js` | Giao diện Studio: Đăng nhập Admin, Bàn cờ Chessground, Form Bài tập, Form Câu đố, Hàng đợi, Trình duyệt Kho Web, Nhập PGN, Cập nhật GitHub |
+| `src/shared/puzzleThemes.mjs` | Danh mục chủ đề thử thách song ngữ khớp 100% `ChessNTH` |
+| `src/renderer/*.js` | Giao diện Studio: Đăng nhập Admin, Bàn cờ Chessground, Form Bài tập, Form Thử thách, Hàng đợi, Trình duyệt Kho Web, Nhập PGN, Cập nhật GitHub |
 | `.github/workflows/release-win.yml` | GitHub Actions tự động chạy test, đóng gói Windows `.exe` và phát hành Release `latest` mỗi lần push |
 | `scripts/generate-build-info.mjs`, `scripts/generate-update-manifest.mjs` | Script nhúng commit SHA khi build và tạo `update-manifest.json` kèm SHA-256 |
 | `vendor/`, `assets/` | Thư viện `chessops`, `chessground`, bộ quân cờ `cburnett` và biểu tượng Windows `.ico` / `.png` |

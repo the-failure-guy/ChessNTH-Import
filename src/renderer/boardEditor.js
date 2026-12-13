@@ -181,7 +181,7 @@ export function createBoardStudio({ onStateChange, onPgnImport, onSessionExpired
     if (kind === 'puzzle') {
       if (recordedMoves.length < 2) {
         showToast(
-          tr('Cần ghi ít nhất 2 nước đi (nước đối thủ + nước giải) trước khi chơi thử câu đố.', 'Record at least 2 moves (opponent setup + solver answer) before testing a puzzle.'),
+          tr('Cần ghi ít nhất 2 nước đi (nước đối thủ + nước giải) trước khi chơi thử.', 'Record at least 2 moves (opponent setup + solver answer) before testing a challenge.'),
           'warning',
         );
         boardMode = 'record';

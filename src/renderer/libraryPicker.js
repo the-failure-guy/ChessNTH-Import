@@ -186,12 +186,12 @@ export function pickPuzzleFromLibrary({ onSessionExpired } = {}) {
     let loading = false;
 
     openModal({
-      title: tr('Mở câu đố từ kho web', 'Open a puzzle from the web library'),
+      title: tr('Mở thử thách từ kho web', 'Open a challenge from the web library'),
       width: 760,
       bodyHtml: `
         <div class="lp">
           <form class="lp-bar" id="lp-id-form">
-            <input type="text" id="lp-id" class="input mono lp-id" maxlength="8" placeholder="${escapeHtml(tr('Mã câu đố (vd 008D5)', 'Puzzle ID (e.g. 008D5)'))}" autocomplete="off" />
+            <input type="text" id="lp-id" class="input mono lp-id" maxlength="8" placeholder="${escapeHtml(tr('Mã thử thách (vd 008D5)', 'Challenge ID (e.g. 008D5)'))}" autocomplete="off" />
             <button type="submit" class="btn btn-primary">${escapeHtml(tr('Mở theo mã', 'Open by ID'))}</button>
           </form>
           <div class="lp-status" id="lp-status"></div>
@@ -210,11 +210,11 @@ export function pickPuzzleFromLibrary({ onSessionExpired } = {}) {
             onSessionExpired?.(res.error);
             return;
           }
-          showToast(res?.error || tr('Không tải được câu đố.', 'Could not load puzzles.'), 'danger');
+          showToast(res?.error || tr('Không tải được thử thách.', 'Could not load challenges.'), 'danger');
         };
 
         const render = () => {
-          status.textContent = tr(`${items.length} câu đố trong kho`, `${items.length} puzzles shown`);
+          status.textContent = tr(`${items.length} thử thách trong kho`, `${items.length} challenges shown`);
           list.innerHTML = items.length
             ? items
                 .map(pz => {
@@ -238,7 +238,7 @@ export function pickPuzzleFromLibrary({ onSessionExpired } = {}) {
                     </div>`;
                 })
                 .join('')
-            : `<div class="pd-empty">${escapeHtml(loading ? tr('Đang tải câu đố...', 'Loading puzzles...') : tr('Kho chưa có câu đố.', 'No puzzles yet.'))}</div>`;
+            : `<div class="pd-empty">${escapeHtml(loading ? tr('Đang tải thử thách...', 'Loading challenges...') : tr('Kho chưa có thử thách.', 'No challenges yet.'))}</div>`;
           moreRow.innerHTML = next && !loading ? `<button type="button" class="btn btn-outline" id="lp-more">${escapeHtml(tr('Tải thêm', 'Load more'))}</button>` : '';
         };
 
@@ -281,7 +281,7 @@ export function pickPuzzleFromLibrary({ onSessionExpired } = {}) {
           e.preventDefault();
           const id = body.querySelector('#lp-id').value.trim();
           if (!/^[0-9A-Za-z]{1,8}$/.test(id)) {
-            showToast(tr('Mã câu đố không hợp lệ (VD: 008D5).', 'Invalid puzzle ID (e.g. 008D5).'), 'warning');
+            showToast(tr('Mã thử thách không hợp lệ (VD: 008D5).', 'Invalid challenge ID (e.g. 008D5).'), 'warning');
             return;
           }
           const res = await window.hdcStudio.getPuzzle({ puzzleId: id, lang: getLang() });

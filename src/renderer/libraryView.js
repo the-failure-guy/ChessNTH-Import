@@ -7,7 +7,7 @@
 import { UCI_RE, formatSanLine } from '../shared/chessLogic.mjs';
 import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { pickLibraryFolder } from './pushDestinationModal.js';
-import { confirmModal, escapeHtml, openModal, promptInputModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
+import { confirmModal, escapeHtml, exerciseGoalBadge, openModal, promptInputModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
 
 const MAX_DROP_BYTES = 18 * 1024 * 1024;
 const PAGE_SIZE = 60;
@@ -542,8 +542,8 @@ export function createLibraryView({
       line = localizeSan(tokens.length && tokens.every(t => UCI_RE.test(t)) ? formatSanLine(it.fen, tokens) || raw : raw);
     }
     return {
-      badge: it.maxMoves ? tr(`${it.maxMoves} nước`, `${it.maxMoves} moves`) : tr('Chiếu hết', 'Checkmate'),
-      badgeCls: it.maxMoves ? 'limit' : 'mate',
+      badge: exerciseGoalBadge(it).text,
+      badgeCls: exerciseGoalBadge(it).cls,
       sub: it.playMode === 'two_players' ? tr('Hai người', '2 players') : 'Stockfish',
       line,
     };

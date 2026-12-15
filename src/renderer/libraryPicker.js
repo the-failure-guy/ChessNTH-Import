@@ -7,7 +7,7 @@
 import { UCI_RE, formatSanLine } from '../shared/chessLogic.mjs';
 import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { PUZZLE_THEMES } from '../shared/puzzleThemes.mjs';
-import { escapeHtml, openModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
+import { escapeHtml, exerciseGoalBadge, openModal, renderMiniBoardHtml, showToast } from './uiUtils.js';
 
 const LIMIT = 80;
 
@@ -109,7 +109,7 @@ export function pickExerciseFromLibrary({ owners = [], owner: initialOwner = '',
                       <div class="lp-name">${escapeHtml(name)}</div>
                       <div class="lp-meta">${escapeHtml([path, answerLine(ex)].filter(Boolean).join(' · '))}</div>
                     </div>
-                    <span class="lib-badge ${ex.maxMoves ? 'limit' : 'mate'}">${escapeHtml(ex.maxMoves ? tr(`${ex.maxMoves} nước`, `${ex.maxMoves} moves`) : tr('Chiếu hết', 'Checkmate'))}</span>
+                    <span class="lib-badge ${exerciseGoalBadge(ex).cls}">${escapeHtml(exerciseGoalBadge(ex).text)}</span>
                     <div class="lp-actions">
                       <button type="button" class="btn btn-sm btn-ghost" data-dup-ex="${escapeHtml(ex.id)}">${escapeHtml(tr('Nhân bản', 'Duplicate'))}</button>
                       <button type="button" class="btn btn-sm btn-primary" data-edit-ex="${escapeHtml(ex.id)}">${escapeHtml(tr('Sửa', 'Edit'))}</button>

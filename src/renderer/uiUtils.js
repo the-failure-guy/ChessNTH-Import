@@ -94,6 +94,16 @@ export function getFolderPathLabel(folders, folderId) {
   return chain.join(' / ') || tr('Thư mục gốc', 'Root');
 }
 
+/**
+ * The library badge for a board exercise's goal and result: "Chiếu hết", "3 nước", "Hòa", "Hòa · 3 nước".
+ */
+export function exerciseGoalBadge(ex) {
+  const n = Number(ex?.maxMoves) || 0;
+  const moves = n ? tr(`${n} nước`, `${n} moves`) : '';
+  if (ex?.result === 'draw') return { text: moves ? `${tr('Hòa', 'Draw')} · ${moves}` : tr('Hòa', 'Draw'), cls: 'draw' };
+  return n ? { text: moves, cls: 'limit' } : { text: tr('Chiếu hết', 'Checkmate'), cls: 'mate' };
+}
+
 export function showToast(message, type = 'info', durationMs = 3600) {
   const host = document.getElementById('toast-container');
   if (!host) return;

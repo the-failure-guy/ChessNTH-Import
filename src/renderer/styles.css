@@ -964,6 +964,12 @@ textarea {
   background: rgba(29, 106, 229, 0.06);
 }
 
+.result-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+}
+
 .goal-moves-input {
   width: 72px;
   padding: 4px 8px;
@@ -2676,6 +2682,11 @@ textarea {
 .lib-badge.limit {
   background: var(--primary-soft);
   color: var(--primary);
+}
+
+.lib-badge.draw {
+  background: var(--warning-bg);
+  color: var(--warning);
 }
 
 .lib-muted {

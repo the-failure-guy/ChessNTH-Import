@@ -1,6 +1,6 @@
 /**
  * Exercise Studio Form Panel: configure title, destination folder, playMode,
- * recorded/manual moves, strictLine, goal (check vs maxMoves), explanation,
+ * recorded/manual moves, strictLine, result (win vs draw), goal (check vs maxMoves), explanation,
  * and upload directly to ChessNTH's Exercise Library (/api/library/exercises).
  */
 import { formatSanLine, parseMoveText, validateExerciseDraft } from '../shared/chessLogic.mjs';
@@ -35,6 +35,7 @@ export function createExercisePanel({
     manualMovesText: '',
     movesDirtyManually: false,
     strictLine: false,
+    result: 'win', // 'win' | 'draw' ("Kết quả thế cờ")
     goal: 'check', // 'check' | 'moves'
     maxMoves: '',
     maxMovesTouched: false,
@@ -53,6 +54,7 @@ export function createExercisePanel({
       manualMovesText: '',
       movesDirtyManually: false,
       strictLine: false,
+      result: 'win',
       goal: 'check',
       maxMoves: '',
       maxMovesTouched: false,
@@ -88,6 +90,7 @@ export function createExercisePanel({
       manualMovesText: localizeSan(movesText),
       movesDirtyManually: Boolean(movesText.trim() && !hasBoardLine),
       strictLine: Boolean(ex.strictLine),
+      result: ex.result === 'draw' ? 'draw' : 'win',
       goal: ex.maxMoves ? 'moves' : 'check',
       maxMoves: ex.maxMoves ? String(ex.maxMoves) : '',
       maxMovesTouched: Boolean(ex.maxMoves),
@@ -130,6 +133,7 @@ export function createExercisePanel({
       titleEn: state.titleEn.trim(),
       playMode: state.playMode,
       strictLine: Boolean(state.strictLine),
+      result: state.result,
       goal: state.goal,
       maxMoves: state.goal === 'moves' ? (state.maxMoves !== '' ? Number(state.maxMoves) : '') : null,
       explanationVi: state.explanationVi.trim(),
@@ -199,6 +203,7 @@ export function createExercisePanel({
         acceptedMoves: checked.payload.acceptedMoves,
         maxMoves: checked.payload.maxMoves,
         strictLine: checked.payload.strictLine,
+        result: checked.payload.result,
         titleVi: checked.payload.questionVi,
       });
     }
@@ -363,10 +368,32 @@ export function createExercisePanel({
           </div>
 
           <div class="field-group">
+            <span class="field-label">${escapeHtml(tr('Kết quả thế cờ:', 'Result of the position:'))}</span>
+            <div class="result-options">
+              <label class="goal-option ${state.result === 'win' ? 'selected' : ''}">
+                <input type="radio" name="ex-result" value="win" ${state.result === 'win' ? 'checked' : ''} />
+                <span>${escapeHtml(tr('Thắng ván cờ', 'Win the game'))}</span>
+              </label>
+              <label class="goal-option ${state.result === 'draw' ? 'selected' : ''}">
+                <input type="radio" name="ex-result" value="draw" ${state.result === 'draw' ? 'checked' : ''} />
+                <span>${escapeHtml(tr('Hòa cờ', 'Draw'))}</span>
+              </label>
+            </div>
+            <div class="field-hint">${escapeHtml(
+              state.result === 'draw'
+                ? tr(
+                    'Bài được tính giải thành công khi ván cờ hòa (hết nước đi, không đủ quân chiếu hết, lặp lại thế cờ 3 lần hoặc luật 50 nước).',
+                    'Solved when the game is drawn (stalemate, not enough material, threefold repetition or the 50-move rule).',
+                  )
+                : tr('Người chơi phải thắng; ván hòa chưa tính là giải được.', 'The player has to win; a draw does not solve it.'),
+            )}</div>
+          </div>
+
+          <div class="field-group">
             <span class="field-label">${escapeHtml(tr('Mục tiêu hoàn thành bài tập:', 'Completion Goal:'))}</span>
             <label class="goal-option ${state.goal === 'check' ? 'selected' : ''}">
               <input type="radio" name="ex-goal" value="check" ${state.goal === 'check' ? 'checked' : ''} />
-              <span>${escapeHtml(tr('Đánh đến khi chiếu hết', 'Play until checkmate'))}</span>
+              <span>${escapeHtml(state.result === 'draw' ? tr('Đánh đến khi ván cờ kết thúc', 'Play until the game ends') : tr('Đánh đến khi chiếu hết', 'Play until checkmate'))}</span>
             </label>
             <label class="goal-option ${state.goal === 'moves' ? 'selected' : ''}">
               <input type="radio" name="ex-goal" value="moves" ${state.goal === 'moves' ? 'checked' : ''} />
@@ -482,6 +509,12 @@ export function createExercisePanel({
     });
     rootEl.querySelector('#ex-strict-line')?.addEventListener('change', e => {
       state.strictLine = Boolean(e.target.checked);
+    });
+    rootEl.querySelectorAll('input[name="ex-result"]').forEach(r => {
+      r.addEventListener('change', () => {
+        state.result = r.value === 'draw' ? 'draw' : 'win';
+        render();
+      });
     });
     rootEl.querySelectorAll('input[name="ex-goal"]').forEach(r => {
       r.addEventListener('change', () => {

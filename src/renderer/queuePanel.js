@@ -288,8 +288,8 @@ export function createQueuePanel({
           } else {
             textarea.placeholder = '6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1 | Chiếu hết hàng cuối | Ra8# | 1 | strict';
             hint.textContent = tr(
-              'Mỗi dòng 1 bài tập: "FEN | Tên bài | Diễn biến | Giới hạn nước | strict" (hoặc JSON array).',
-              'One exercise per line: "FEN | Title | Moves | MaxMoves | strict" (or JSON array).',
+              'Mỗi dòng 1 bài tập: "FEN | Tên bài | Diễn biến | Giới hạn nước | strict | hòa" (cột cuối "hòa" = Kết quả thế cờ: Hòa cờ; hoặc JSON array).',
+              'One exercise per line: "FEN | Title | Moves | MaxMoves | strict | draw" (last column "draw" = result: Draw; or JSON array).',
             );
           }
         };
@@ -531,7 +531,7 @@ export function createQueuePanel({
                           : item.titleVi || tr('(Chưa đặt tên)', '(Untitled)');
                         const sub = isPz
                           ? `${localizeSan(formatSanLine(item.fen, pzMoves) || pzMoves.join(' '))} · ${pzThemes.map(t => (PUZZLE_THEMES[t] ? pick(PUZZLE_THEMES[t].name) : t)).join(', ')}`
-                          : `${getFolderPathLabel(folders, item.folderId)} · ${item.acceptedMoves ? localizeSan(item.acceptedMoves) : tr('Stockfish tự tính', 'Auto Stockfish')}${item.maxMoves ? ` · ${item.maxMoves} ${tr('nước', 'moves')}` : ''}`;
+                          : `${getFolderPathLabel(folders, item.folderId)} · ${item.acceptedMoves ? localizeSan(item.acceptedMoves) : tr('Stockfish tự tính', 'Auto Stockfish')}${item.maxMoves ? ` · ${item.maxMoves} ${tr('nước', 'moves')}` : ''}${item.result === 'draw' ? ` · ${tr('Hòa cờ', 'Draw')}` : ''}`;
                         const statusBadge =
                           item.status === 'uploaded'
                             ? `<span class="badge badge-success">${escapeHtml(tr('Đã đẩy', 'Uploaded'))}${item.remoteId ? ` #${escapeHtml(item.remoteId)}` : ''}</span>`

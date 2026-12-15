@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   INITIAL_FEN,
   formatSanLine,
+  isDrawResultText,
   inferCastlingRights,
   normalizeFen,
   parseBatchImport,
@@ -114,6 +115,14 @@ test('Exercise draft validation matches ChessNTH server contract', () => {
   assert.equal(good.payload.acceptedMoves, '1. Ra8#');
   assert.equal(good.payload.maxMoves, 1);
   assert.equal(good.payload.strictLine, true);
+  assert.equal(good.payload.result, 'win');
+
+  // "Kết quả thế cờ: Hòa cờ" is sent as result 'draw'; anything else is a win
+  const draw = validateExerciseDraft({ fen: '8/8/8/4k3/8/8/4P3/4K3 b - - 0 1', titleVi: 'Giữ hòa', result: 'draw', goal: 'check' });
+  assert.equal(draw.ok, true);
+  assert.equal(draw.payload.result, 'draw');
+  assert.equal(draw.payload.maxMoves, null);
+  assert.equal(validateExerciseDraft({ fen: INITIAL_FEN, titleVi: 'A', result: 'lose' }).payload.result, 'win');
 
   // Valid exercise with empty moves (Stockfish auto) forces strictLine false
   const autoSf = validateExerciseDraft({
@@ -242,6 +251,15 @@ test('Batch import parses pipe-delimited lines, Lichess CSV, and JSON arrays', (
   assert.equal(exBatch.items[0].titleVi, 'Chiếu hết hàng cuối');
   assert.equal(exBatch.items[0].maxMoves, 1);
   assert.equal(exBatch.items[0].strictLine, true);
+  assert.equal(exBatch.items[0].result, 'win');
+
+  const drawBatch = parseBatchImport(
+    `8/8/8/4k3/8/8/4P3/4K3 b - - 0 1 | Giữ hòa | | | | hòa\n8/8/8/4k3/8/8/4P3/4K3 b - - 0 1 | Giữ hòa 2 | | 3 | | draw`,
+    'exercise',
+  );
+  assert.deepEqual(drawBatch.items.map(i => [i.result, i.maxMoves]), [['draw', null], ['draw', 3]]);
+  for (const t of ['draw', 'Draw', 'hòa', 'Hoà', 'hoa', 'Hòa cờ', '1/2', '½', '1/2-1/2']) assert.equal(isDrawResultText(t), true, t);
+  for (const t of ['', 'win', 'thắng', 'strict', '1-0']) assert.equal(isDrawResultText(t), false, t);
 
   const csvBatch = parseBatchImport(
     `PuzzleId,FEN,Moves,Rating,RatingDeviation,Popularity,NbPlays,Themes,GameUrl\n008D5,6k1/5ppp/8/8/8/8/5PPP/R5K1 b - - 0 1,g8f8 a1a8,1100,75,90,500,mateIn1 backRankMate,https://lichess.org/abc`,

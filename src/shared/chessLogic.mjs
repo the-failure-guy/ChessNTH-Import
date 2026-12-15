@@ -493,6 +493,11 @@ export function parseMoveText(startFen, rawText, lang = 'vi') {
   };
 }
 
+/** "draw", "hòa"/"hoà", "hoa", "1/2", "½", "1/2-1/2" (any case) -> true: the batch column for "Kết quả thế cờ: Hòa cờ". */
+export function isDrawResultText(text) {
+  return /^(draw|h(?:òa|oà|oa)(?:\s*c[oờ])?|1\/2(?:-1\/2)?|½(?:-½)?)$/i.test(String(text || '').normalize('NFC').trim());
+}
+
 /**
  * Validates and builds the exact API payload for POST/PUT /api/library/exercises.
  */
@@ -547,6 +552,8 @@ export function validateExerciseDraft(draft, lang = 'vi') {
   }
 
   const strictLine = Boolean(src.strictLine && moveCount > 0);
+  // "Kết quả thế cờ": 'draw' = holding the draw solves it; 'win' (the default) = the player has to win
+  const result = src.result === 'draw' ? 'draw' : 'win';
   const explanationVi = String(src.explanationVi || '').trim();
   const explanationEn = String(src.explanationEn || '').trim();
 
@@ -563,6 +570,7 @@ export function validateExerciseDraft(draft, lang = 'vi') {
       acceptedMoves: acceptedMovesStr,
       maxMoves,
       strictLine,
+      result,
       ...(explanationVi ? { explanationVi } : {}),
       ...(explanationEn ? { explanationEn } : {}),
     },
@@ -1040,9 +1048,9 @@ export function parseBatchImport(rawText, defaultKind = 'exercise', lang = 'vi')
         themes: suggested.length ? suggested : ['middlegame'],
       });
     } else {
-      // Exercise line: FEN | Title | Moves | MaxMoves | strict
+      // Exercise line: FEN | Title | Moves | MaxMoves | strict | draw
       const parts = line.split('|').map(p => p.trim());
-      const [fen, title, movesStr = '', maxMovesStr = '', strictStr = ''] = parts;
+      const [fen, title, movesStr = '', maxMovesStr = '', strictStr = '', resultStr = ''] = parts;
       const maxN = Number.parseInt(maxMovesStr, 10);
       items.push({
         kind: 'exercise',
@@ -1054,6 +1062,7 @@ export function parseBatchImport(rawText, defaultKind = 'exercise', lang = 'vi')
         goal: Number.isInteger(maxN) && maxN >= 1 && maxN <= 100 ? 'moves' : 'check',
         maxMoves: Number.isInteger(maxN) && maxN >= 1 && maxN <= 100 ? maxN : null,
         strictLine: /^(1|true|yes|strict)$/i.test(strictStr),
+        result: isDrawResultText(resultStr) ? 'draw' : 'win',
       });
     }
   });

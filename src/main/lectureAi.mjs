@@ -23,7 +23,7 @@ Bàn cờ: một cảnh có "fen" thì hiện bàn cờ bên trái. Hãy dùng b
 
 Lời đọc ("say"): viết như lời nói, không dùng ký hiệu khó đọc. Viết nước đi bằng chữ theo cách gọi tiếng Việt (Vua, Hậu, Xe, Tượng, Mã, Tốt), ví dụ "Mã đi f3", "Tượng ăn f7, chiếu"; nhập thành là "nhập thành gần"/"nhập thành xa". Không viết emoji, không gạch đầu dòng trong lời đọc. Giữ đúng kiến thức cờ vua và đúng nội dung giáo trình; không bịa thêm luật.
 
-Độ dài: theo số phút được yêu cầu (máy đọc khoảng 650 ký tự lời đọc mỗi phút). Trả về đúng theo lược đồ JSON.`;
+Độ dài: theo yêu cầu bên dưới, tự động theo nội dung hoặc theo số phút (máy đọc khoảng 650 ký tự lời đọc mỗi phút). Trả về đúng theo lược đồ JSON.`;
 
 /** The user message: the document, the lesson number and name found in it, and the settings. */
 function buildUserContent(doc, bytes, opts) {
@@ -32,7 +32,9 @@ function buildUserContent(doc, bytes, opts) {
     `Giáo trình: ${opts.courseName || 'Giáo trình căn bản'}.`,
     opts.lessonNumber ? `Số bài: ${opts.lessonNumber}.` : '',
     opts.lessonTitle ? `Tên bài: ${opts.lessonTitle}.` : '',
-    `Độ dài video mong muốn: khoảng ${opts.minutes} phút.`,
+    opts.minutes === 'auto'
+      ? `Độ dài video: tự động theo nội dung giáo trình (ước tính khoảng ${opts.estimatedMinutes || 6} phút, khoảng ${Math.round((opts.estimatedMinutes || 6) * 650)} ký tự lời đọc). Giảng đủ mọi ý, ví dụ và bài tập của giáo trình; không thêm ý ngoài lề để kéo dài, không lược bớt nội dung để rút ngắn. Bài ít nội dung thì video ngắn, bài nhiều nội dung thì video dài.`
+      : `Độ dài video mong muốn: khoảng ${opts.minutes} phút.`,
     opts.audience ? `Người xem: ${opts.audience}.` : '',
     opts.extraNotes ? `Yêu cầu thêm của giáo viên: ${opts.extraNotes}` : '',
   ]
@@ -128,7 +130,7 @@ export async function writeLectureScript({ Anthropic: AnthropicClass = null, doc
     throw aiError(lang, 'Claude từ chối viết kịch bản cho tài liệu này.', 'Claude declined to write a script for this document.', 'ai_refusal');
   }
   if (message.stop_reason === 'max_tokens') {
-    throw aiError(lang, 'Kịch bản quá dài. Hãy giảm số phút rồi thử lại.', 'The script is too long. Ask for fewer minutes and try again.', 'ai_too_long');
+    throw aiError(lang, 'Kịch bản quá dài. Hãy chọn độ dài ngắn hơn (số phút) rồi thử lại.', 'The script is too long. Choose a shorter length (minutes) and try again.', 'ai_too_long');
   }
   const text = message.content
     .filter(b => b.type === 'text')

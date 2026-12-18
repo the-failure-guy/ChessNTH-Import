@@ -653,18 +653,65 @@ const isBoilerplate = (text, meta) => {
   return false;
 };
 
+export const MIN_AUTO_MINUTES = 3;
+export const MAX_AUTO_MINUTES = 25;
+
+/**
+ * How long the video of a document should be, in whole minutes ("Tự động theo nội dung"): the teacher
+ * tells the text in her own words (about 1.2× its length) at about 650 characters a minute, plus the
+ * lead-in, title card and summary, a little per part and per page or picture shown on the board.
+ */
+export function suggestLectureMinutes(doc) {
+  const blocks = Array.isArray(doc?.blocks) ? doc.blocks : [];
+  const chars = blocks.reduce((n, b) => n + String(b.text || '').length, 0) || Number(doc?.charCount) || 0;
+  const parts = blocks.filter(b => b.type === 'heading' && b.level <= 2).length;
+  const pictures = doc?.kind === 'pdf' ? Number(doc?.pageCount) || 0 : (doc?.images?.length ?? Number(doc?.imageCount)) || 0;
+  const minutes = 1.5 + (chars * 1.2) / 650 + parts * 0.1 + pictures * 0.2;
+  return Math.max(MIN_AUTO_MINUTES, Math.min(MAX_AUTO_MINUTES, Math.round(minutes)));
+}
+
+/** 'auto' (the length follows the document) or a number of minutes. */
+export const isAutoLength = minutes => minutes === 'auto' || !Number(minutes);
+
 /**
  * A script made from the document's own text, without AI: the lead-in names the parts of the lesson,
  * each part of the document becomes a scene (a point per paragraph, the paragraph read aloud), and
- * the summary goes over the parts again. `maxChars` keeps the spoken text near the length asked for.
+ * the summary goes over the parts again. With `minutes` a number, the spoken text is kept near that
+ * length; with 'auto' (the default) the whole document is read.
  */
-export function templateLessonFromDocument(doc, { courseName = '', lessonNumber = '', lessonTitle = '', minutes = 6 } = {}) {
+export function templateLessonFromDocument(doc, options = {}) {
+  const minutes = options.minutes ?? 'auto';
+  if (isAutoLength(minutes)) return buildTemplateLesson(doc, options, Infinity);
+  // a number of minutes: the whole video, logo, lead-in, title card and summary included. The text read
+  // is cut down until the estimated video fits (the voice reads about 11 characters a second).
+  const target = Math.max(1, Number(minutes)) * 60;
+  const full = buildTemplateLesson(doc, options, Infinity);
+  if (estimateVideoSeconds(full) <= target) return full;
+  // the most text that still fits (searched by halves)
+  let lo = 0;
+  let hi = target * 11;
+  let best = buildTemplateLesson(doc, options, 0);
+  for (let i = 0; i < 14 && hi - lo > 20; i++) {
+    const mid = Math.round((lo + hi) / 2);
+    const lesson = buildTemplateLesson(doc, options, mid);
+    if (estimateVideoSeconds(lesson) <= target) {
+      best = lesson;
+      lo = mid;
+    } else hi = mid;
+  }
+  return best;
+}
+
+/** The length of a lesson's video in seconds, with speech at about 11 characters a second. */
+export function estimateVideoSeconds(lesson) {
+  return planVideo(lessonScenes(lesson), speech => speech.length / 11).duration;
+}
+
+function buildTemplateLesson(doc, { courseName = '', lessonNumber = '', lessonTitle = '' } = {}, maxChars = Infinity) {
   const blocks = Array.isArray(doc?.blocks) ? doc.blocks : [];
   const meta = guessLessonMeta(blocks, doc?.fileName);
   const number = str(lessonNumber, 8) || meta.lessonNumber;
   const title = str(lessonTitle, MAX_TITLE) || meta.lessonTitle;
-  // the voice reads about 11 characters a second
-  const maxChars = Math.max(1500, Math.round(Number(minutes) || 6) * 60 * 11);
 
   const sections = [];
   let current = null;
@@ -711,10 +758,18 @@ export function templateLessonFromDocument(doc, { courseName = '', lessonNumber 
 
   // too long for the length asked for: read only the first sentence or two of each paragraph
   const total = () => kept.reduce((n, s) => n + s.beats.reduce((m, b) => m + b.say.length, 0), 0);
-  if (total() > maxChars) {
-    for (const s of kept) for (const b of s.beats) if (b.say.length > 220) b.say = splitSpeech(b.say, 400).slice(0, 1).join(' ');
+  // the longest paragraphs are read in part first (their first sentence), then the last parts go
+  const longOnes = kept.flatMap(s => s.beats).filter(b => b.say.length > 220).sort((a, b) => b.say.length - a.say.length);
+  for (const b of longOnes) {
+    if (total() <= maxChars) break;
+    b.say = splitSpeech(b.say, 400).slice(0, 1).join(' ');
   }
-  while (total() > maxChars && kept.length > 1) kept.pop();
+  // then the end of the lesson goes, a sentence at a time (the first part keeps at least two)
+  while (total() > maxChars && kept.length && (kept.length > 1 || kept[0].beats.length > 2)) {
+    const last = kept[kept.length - 1];
+    last.beats.pop();
+    if (!last.beats.length) kept.pop();
+  }
   // long paragraphs are read in beats of a sentence or two (the point shows with the first)
   for (const s of kept) {
     const beats = [];

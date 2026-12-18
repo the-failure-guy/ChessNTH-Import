@@ -21,8 +21,9 @@ const DEFAULT_CONFIG = {
   // lecture videos made from curriculum documents
   lectureOutputDir: '', // '' = Videos/HuuDuyChess Bài giảng
   lectureCourseName: '',
-  lectureMinutes: 6,
-  lectureUseAi: true,
+  lectureMinutes: 'auto', // 'auto' (follows the document) or a number of minutes
+  lectureUseAi: false, // the free way (the document's own text) until Claude is chosen
+  lectureReview: false, // show the script to edit before the video is made
   lectureResolution: '1080', // '1080' | '720'
 };
 
@@ -118,8 +119,9 @@ export function createStorage(
       updateChannel,
       lectureOutputDir: typeof saved.lectureOutputDir === 'string' ? saved.lectureOutputDir : '',
       lectureCourseName: typeof saved.lectureCourseName === 'string' ? saved.lectureCourseName.slice(0, 80) : '',
-      lectureMinutes: Math.max(2, Math.min(30, Math.round(Number(saved.lectureMinutes) || DEFAULT_CONFIG.lectureMinutes))),
-      lectureUseAi: saved.lectureUseAi !== false,
+      lectureMinutes: Number(saved.lectureMinutes) > 0 ? Math.max(2, Math.min(30, Math.round(Number(saved.lectureMinutes)))) : 'auto',
+      lectureUseAi: saved.lectureUseAi === true,
+      lectureReview: saved.lectureReview === true,
       lectureResolution: saved.lectureResolution === '720' ? '720' : '1080',
     };
   }

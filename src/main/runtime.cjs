@@ -603,7 +603,7 @@ async function startRuntime({
 
     async function rememberLectureDocument(fileName, bytes, lang) {
       const { extractDocument } = await import('./docExtract.mjs');
-      const { guessLessonMeta } = await import('../shared/lectureScript.mjs');
+      const { estimateVideoSeconds, guessLessonMeta, suggestLectureMinutes, templateLessonFromDocument } = await import('../shared/lectureScript.mjs');
       const doc = await extractDocument(bytes, fileName, lang);
       if (!doc.blocks.length && doc.kind === 'docx') {
         throw new Error(lectureMsg(lang, 'File Word không có chữ để làm bài giảng.', 'The Word file has no text to make a lecture from.'));
@@ -621,6 +621,9 @@ async function startRuntime({
         imageCount: doc.images.length,
         outline: doc.blocks.filter(b => b.type === 'heading' && b.level <= 2).map(b => b.text).slice(0, 40),
         meta: guessLessonMeta(doc.blocks, fileName),
+        // how long the video will be: written by Claude (estimated), or read from the document as it is
+        suggestedMinutes: suggestLectureMinutes(doc),
+        templateMinutes: Math.max(1, Math.round(estimateVideoSeconds(templateLessonFromDocument({ ...doc, fileName })) / 60)),
       };
     }
 
@@ -665,10 +668,13 @@ async function startRuntime({
           courseName: String(options.courseName || '').slice(0, 80),
           lessonNumber: String(options.lessonNumber || '').slice(0, 8),
           lessonTitle: String(options.lessonTitle || '').slice(0, 120),
-          minutes: Math.max(2, Math.min(30, Math.round(Number(options.minutes) || 6))),
+          // 'auto': as long as the document needs (estimated from its text, parts and pictures)
+          minutes: Number(options.minutes) > 0 ? Math.max(2, Math.min(30, Math.round(Number(options.minutes)))) : 'auto',
           audience: String(options.audience || '').slice(0, 200),
           extraNotes: String(options.extraNotes || '').slice(0, 2000),
         };
+        const { suggestLectureMinutes } = await import('../shared/lectureScript.mjs');
+        opts.estimatedMinutes = suggestLectureMinutes(entry.doc);
         if (!useAi) {
           const { templateLessonFromDocument } = await import('../shared/lectureScript.mjs');
           return { mode: 'template', lesson: templateLessonFromDocument(entry.doc, opts) };

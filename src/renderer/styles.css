@@ -3301,3 +3301,12 @@ textarea {
 .lv-done { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: var(--radius-sm); background: var(--success-bg); color: var(--success); }
 .lv-row { display: flex; gap: 8px; }
 .lv-root [hidden] { display: none !important; }
+.lv-quick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; }
+.lv-quick .field-group { margin: 0; }
+.lv-quick .lv-dir { min-height: 38px; }
+.lv-quick .lv-dir code { padding: 9px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-subtle); }
+.lv-name { font-weight: 600; }
+.lv-more { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 8px 14px; }
+.lv-more[open] { display: flex; flex-direction: column; gap: 12px; padding-bottom: 14px; }
+.lv-more summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.lv-more > .btn { align-self: flex-start; }

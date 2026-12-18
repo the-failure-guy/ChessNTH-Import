@@ -58,11 +58,15 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
       lessonNumber: '',
       lessonTitle: '',
       courseName: config.lectureCourseName || DEFAULT_COURSE,
-      minutes: config.lectureMinutes || 6,
+      minutes: Number(config.lectureMinutes) > 0 ? Number(config.lectureMinutes) : 'auto', // 'auto' = follows the document
       audience: AUDIENCES[0].value,
       extraNotes: '',
-      useAi: config.lectureUseAi !== false,
+      useAi: config.lectureUseAi === true,
+      review: config.lectureReview === true, // show the script to edit before the video is made
+      videoName: '',
     },
+    nameTouched: false, // the video name was typed: it no longer follows the lesson name
+    moreOpen: false,
     ai: { hasKey: false, envKey: false },
     lesson: null,
     mode: '',
@@ -80,6 +84,8 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
 
   const statusAi = await api.aiStatus();
   if (statusAi.ok) S.ai = { hasKey: statusAi.hasKey, envKey: statusAi.envKey };
+  // Claude only when chosen before and a key is there: otherwise the free way
+  if (!S.ai.hasKey && !S.ai.envKey) S.form.useAi = false;
   const dirRes = await api.outputDir();
   if (dirRes.ok) S.outputDir = dirRes.dir;
 
@@ -104,11 +110,17 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
 
   const steps = () => `
     <ol class="lv-steps">
-      ${[
-        ['source', tr('1. Tài liệu', '1. Document')],
-        ['script', tr('2. Kịch bản', '2. Script')],
-        ['video', tr('3. Video', '3. Video')],
-      ]
+      ${(S.form.review || S.step === 'script'
+        ? [
+            ['source', tr('1. Tài liệu', '1. Document')],
+            ['script', tr('2. Kịch bản', '2. Script')],
+            ['video', tr('3. Video', '3. Video')],
+          ]
+        : [
+            ['source', tr('1. Tài liệu', '1. Document')],
+            ['video', tr('2. Video', '2. Video')],
+          ]
+      )
         .map(([k, label]) => `<li class="${S.step === k ? 'active' : ''}">${escapeHtml(label)}</li>`)
         .join('')}
     </ol>`;
@@ -124,14 +136,31 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
 
   /* --------------------------------------------------- step 1: the document */
 
+  /** The video's default name: "Bài 5 - Nhập thành" (no ":" — it cannot be in a Windows file name). */
+  const defaultVideoName = () => {
+    const title = S.form.lessonTitle.trim() || S.doc?.meta?.lessonTitle || '';
+    const num = S.form.lessonNumber.trim();
+    return [num ? `Bài ${num}` : '', title].filter(Boolean).join(' - ') || (S.doc?.fileName || '').replace(/\.[^.]+$/, '');
+  };
+  const syncVideoName = () => {
+    if (S.nameTouched) return;
+    S.form.videoName = defaultVideoName();
+    const el = body?.querySelector('#lv-name');
+    if (el) el.value = S.form.videoName;
+  };
+
   function renderSource() {
     const d = S.doc;
     const f = S.form;
+    // the length the video will have: Claude retells the lesson (longer), without AI the text is read as it is
+    const autoMinutes = d ? (f.useAi ? d.suggestedMinutes : d.templateMinutes) : 0;
     const aiState = S.ai.hasKey
       ? `<span class="badge badge-success">${escapeHtml(tr('Đã lưu khóa', 'Key saved'))}</span> <button type="button" class="btn btn-sm btn-ghost" id="lv-ai-clear">${escapeHtml(tr('Xóa khóa', 'Remove key'))}</button>`
       : S.ai.envKey
         ? `<span class="badge badge-success">${escapeHtml(tr('Dùng ANTHROPIC_API_KEY của máy', 'Using this computer’s ANTHROPIC_API_KEY'))}</span>`
         : `<div class="lv-key-row"><input type="password" class="input" id="lv-ai-key" placeholder="sk-ant-..." autocomplete="off" /><button type="button" class="btn btn-outline" id="lv-ai-save">${escapeHtml(tr('Lưu khóa', 'Save key'))}</button></div>`;
+    const modeLabel = f.useAi ? tr('Claude AI viết kịch bản', 'Claude AI writes the script') : tr('Không dùng AI', 'Without AI');
+    const lengthLabel = f.minutes === 'auto' ? tr('độ dài tự động', 'automatic length') : tr(`${f.minutes} phút`, `${f.minutes} min`);
     body.innerHTML = `
       ${steps()}
       <div class="lv-drop ${d ? 'has-doc' : ''}" id="lv-drop">
@@ -145,89 +174,105 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
                      d.pageCount ? tr(`${d.pageCount} trang`, `${d.pageCount} pages`) : '',
                      tr(`${d.charCount.toLocaleString()} ký tự`, `${d.charCount.toLocaleString()} characters`),
                      d.imageCount ? tr(`${d.imageCount} hình`, `${d.imageCount} pictures`) : '',
+                     f.minutes === 'auto' ? tr(`video ≈ ${autoMinutes} phút`, `video ≈ ${autoMinutes} min`) : tr(`video ≈ ${f.minutes} phút`, `video ≈ ${f.minutes} min`),
                    ]
                      .filter(Boolean)
                      .join(' · '),
                  )}</span>
                  <button type="button" class="btn btn-sm btn-ghost" id="lv-pick">${escapeHtml(tr('Đổi file...', 'Change file...'))}</button>
-               </div>
-               ${d.outline.length ? `<ul class="lv-outline">${d.outline.slice(0, 12).map(h => `<li>${escapeHtml(h)}</li>`).join('')}</ul>` : ''}`
+               </div>`
             : `<p>${escapeHtml(tr('Kéo thả file giáo trình Word (.docx) hoặc PDF vào đây', 'Drop a Word (.docx) or PDF curriculum file here'))}</p>
                <button type="button" class="btn btn-primary" id="lv-pick">${escapeHtml(tr('Chọn file trên máy...', 'Choose a file...'))}</button>`
         }
       </div>
-      <div class="lv-grid">
-        <label class="field-group"><span class="field-label">${escapeHtml(tr('Số bài', 'Lesson no.'))}</span>
-          <input class="input" id="lv-num" value="${escapeHtml(f.lessonNumber)}" placeholder="5" maxlength="8" /></label>
-        <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Tên bài', 'Lesson name'))}</span>
-          <input class="input" id="lv-title" value="${escapeHtml(f.lessonTitle)}" placeholder="${escapeHtml(tr('VD: Nhập thành', 'e.g. Castling'))}" maxlength="120" /></label>
-        <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Tên giáo trình', 'Course name'))}</span>
-          <input class="input" id="lv-course" value="${escapeHtml(f.courseName)}" maxlength="80" /></label>
-        <label class="field-group"><span class="field-label">${escapeHtml(tr('Độ dài (phút)', 'Length (min)'))}</span>
-          <input class="input" id="lv-min" type="number" min="2" max="30" value="${escapeHtml(f.minutes)}" /></label>
+      <div class="lv-quick" ${d ? '' : 'hidden'}>
+        <label class="field-group"><span class="field-label">${escapeHtml(tr('Tên video', 'Video name'))}</span>
+          <input class="input lv-name" id="lv-name" value="${escapeHtml(f.videoName)}" maxlength="100" placeholder="${escapeHtml(tr('VD: Bài 5 - Nhập thành', 'e.g. Lesson 5 - Castling'))}" /></label>
+        <div class="field-group"><span class="field-label">${escapeHtml(tr('Lưu vào', 'Save to'))}</span>
+          <div class="lv-dir"><code title="${escapeHtml(S.outputDir)}">${escapeHtml(S.outputDir)}</code><button type="button" class="btn btn-outline" id="lv-dir">${escapeHtml(tr('Chọn chỗ lưu...', 'Choose folder...'))}</button></div></div>
       </div>
-      <fieldset class="lv-mode">
-        <legend class="field-label">${escapeHtml(tr('Ai viết kịch bản?', 'Who writes the script?'))}</legend>
-        <label class="lv-radio"><input type="radio" name="lv-mode" value="ai" ${f.useAi ? 'checked' : ''} />
-          <span><strong>${escapeHtml(tr('Claude AI viết (đề xuất)', 'Claude AI (recommended)'))}</strong>
-          <span class="field-hint">${escapeHtml(
-            tr(
-              'Có phần dẫn dắt hấp dẫn, giảng lại bằng lời, đi quân minh họa trên bàn cờ. Nội dung tài liệu được gửi tới Claude API (Anthropic), tính phí theo tài khoản Claude Console.',
-              'An engaging lead-in, the lesson told in spoken words, moves shown on the board. The document is sent to the Claude API (Anthropic), billed to your Claude Console account.',
-            ),
-          )}</span></span></label>
-        <div class="lv-ai" ${f.useAi ? '' : 'hidden'}>
-          <div class="lv-ai-row"><span class="field-label">${escapeHtml(tr('Khóa Claude API', 'Claude API key'))}</span> ${aiState}</div>
-          <div class="lv-grid">
-            <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Người xem', 'Audience'))}</span>
-              <select class="input" id="lv-aud">${AUDIENCES.map(a => `<option value="${escapeHtml(a.value)}" ${a.value === f.audience ? 'selected' : ''}>${escapeHtml(tr(a.vi, a.en))}</option>`).join('')}</select></label>
-            <label class="field-group lv-span3"><span class="field-label">${escapeHtml(tr('Dặn thêm (không bắt buộc)', 'Extra notes (optional)'))}</span>
-              <input class="input" id="lv-notes" value="${escapeHtml(f.extraNotes)}" placeholder="${escapeHtml(tr('VD: nhấn mạnh 7 điều kiện nhập thành, thêm 2 câu hỏi nhanh', 'e.g. stress the castling rules'))}" maxlength="2000" /></label>
-          </div>
+      <details class="lv-more" ${S.moreOpen ? 'open' : ''}>
+        <summary>${escapeHtml(tr('Tùy chọn khác', 'More options'))} <span class="field-hint">— ${escapeHtml(`${modeLabel}, ${lengthLabel}${f.review ? tr(', xem kịch bản trước', ', review the script first') : ''}`)}</span></summary>
+        <div class="lv-grid">
+          <label class="field-group"><span class="field-label">${escapeHtml(tr('Số bài', 'Lesson no.'))}</span>
+            <input class="input" id="lv-num" value="${escapeHtml(f.lessonNumber)}" placeholder="5" maxlength="8" /></label>
+          <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Tên bài', 'Lesson name'))}</span>
+            <input class="input" id="lv-title" value="${escapeHtml(f.lessonTitle)}" placeholder="${escapeHtml(tr('VD: Nhập thành', 'e.g. Castling'))}" maxlength="120" /></label>
+          <label class="field-group"><span class="field-label">${escapeHtml(tr('Tên giáo trình', 'Course name'))}</span>
+            <input class="input" id="lv-course" value="${escapeHtml(f.courseName)}" maxlength="80" /></label>
+          <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Độ dài video', 'Video length'))}</span>
+            <select class="input" id="lv-min" title="${escapeHtml(tr('Tự động: bài ít nội dung thì video ngắn, bài nhiều nội dung thì video dài; giảng đủ mọi ý, không kéo dài, không cắt bớt.', 'Automatic: a short lesson makes a short video, a long one a long video.'))}">
+              <option value="auto" ${f.minutes === 'auto' ? 'selected' : ''}>${escapeHtml(
+                d ? tr(`Tự động theo nội dung (≈ ${autoMinutes} phút)`, `Automatic from the content (≈ ${autoMinutes} min)`) : tr('Tự động theo nội dung', 'Automatic from the content'),
+              )}</option>
+              ${[...new Set([3, 5, 8, 10, 15, 20, ...(f.minutes === 'auto' ? [] : [f.minutes])])]
+                .sort((a, b) => a - b)
+                .map(n => `<option value="${n}" ${f.minutes === n ? 'selected' : ''}>${escapeHtml(tr(`${n} phút`, `${n} min`))}</option>`)
+                .join('')}
+            </select></label>
         </div>
-        <label class="lv-radio"><input type="radio" name="lv-mode" value="template" ${f.useAi ? '' : 'checked'} />
-          <span><strong>${escapeHtml(tr('Không dùng AI', 'Without AI'))}</strong>
-          <span class="field-hint">${escapeHtml(tr('Đọc theo đúng chữ trong tài liệu: mỗi mục là một cảnh, phần dẫn dắt nêu các phần của bài. Không cần Internet ngoài máy chủ.', 'Reads the document’s own text: one scene per part, the lead-in names the parts.'))}</span></span></label>
-      </fieldset>
+        <fieldset class="lv-mode">
+          <legend class="field-label">${escapeHtml(tr('Ai viết kịch bản?', 'Who writes the script?'))}</legend>
+          <label class="lv-radio"><input type="radio" name="lv-mode" value="template" ${f.useAi ? '' : 'checked'} />
+            <span><strong>${escapeHtml(tr('Không dùng AI (miễn phí)', 'Without AI (free)'))}</strong>
+            <span class="field-hint">${escapeHtml(tr('Đọc theo đúng chữ trong tài liệu: mỗi mục là một cảnh, phần dẫn dắt nêu các phần của bài.', 'Reads the document’s own text: one scene per part, the lead-in names the parts.'))}</span></span></label>
+          <label class="lv-radio"><input type="radio" name="lv-mode" value="ai" ${f.useAi ? 'checked' : ''} />
+            <span><strong>${escapeHtml(tr('Claude AI viết (có phí)', 'Claude AI (paid)'))}</strong>
+            <span class="field-hint">${escapeHtml(
+              tr(
+                'Phần dẫn dắt hấp dẫn hơn, giảng lại bằng lời, đi quân minh họa trên bàn cờ. Nội dung tài liệu được gửi tới Claude API (Anthropic), tính phí theo tài khoản Claude Console.',
+                'An engaging lead-in, the lesson told in spoken words, moves shown on the board. The document is sent to the Claude API (Anthropic), billed to your Claude Console account.',
+              ),
+            )}</span></span></label>
+          <div class="lv-ai" ${f.useAi ? '' : 'hidden'}>
+            <div class="lv-ai-row"><span class="field-label">${escapeHtml(tr('Khóa Claude API', 'Claude API key'))}</span> ${aiState}</div>
+            <div class="lv-grid">
+              <label class="field-group lv-span2"><span class="field-label">${escapeHtml(tr('Người xem', 'Audience'))}</span>
+                <select class="input" id="lv-aud">${AUDIENCES.map(a => `<option value="${escapeHtml(a.value)}" ${a.value === f.audience ? 'selected' : ''}>${escapeHtml(tr(a.vi, a.en))}</option>`).join('')}</select></label>
+              <label class="field-group lv-span3"><span class="field-label">${escapeHtml(tr('Dặn thêm (không bắt buộc)', 'Extra notes (optional)'))}</span>
+                <input class="input" id="lv-notes" value="${escapeHtml(f.extraNotes)}" placeholder="${escapeHtml(tr('VD: nhấn mạnh 7 điều kiện nhập thành, thêm 2 câu hỏi nhanh', 'e.g. stress the castling rules'))}" maxlength="2000" /></label>
+            </div>
+          </div>
+        </fieldset>
+        <label class="lv-check"><input type="checkbox" id="lv-review" ${f.review ? 'checked' : ''} /> ${escapeHtml(tr('Xem và sửa kịch bản trước khi tạo video', 'Review and edit the script before making the video'))}</label>
+        <button type="button" class="btn btn-sm btn-ghost" id="lv-open-json">${escapeHtml(tr('Mở kịch bản đã lưu (.json)...', 'Open a saved script (.json)...'))}</button>
+      </details>
       ${statusBox}
       <div class="modal-actions">
-        <button type="button" class="btn btn-ghost" id="lv-open-json">${escapeHtml(tr('Mở kịch bản đã lưu...', 'Open a saved script...'))}</button>
         <span class="lv-flex"></span>
         <button type="button" class="btn btn-outline" id="lv-cancel-script" hidden>${escapeHtml(tr('Dừng', 'Stop'))}</button>
-        <button type="button" class="btn btn-primary" id="lv-make-script" ${d ? '' : 'disabled'}>${escapeHtml(tr('Tạo kịch bản →', 'Make the script →'))}</button>
+        <button type="button" class="btn btn-primary" id="lv-make-script" ${d ? '' : 'disabled'}>${escapeHtml(f.review ? tr('Tạo kịch bản →', 'Make the script →') : tr('Tạo video', 'Make the video'))}</button>
       </div>`;
 
-    const drop = body.querySelector('#lv-drop');
     body.querySelector('#lv-pick')?.addEventListener('click', () => loadDocument({}));
-    drop.addEventListener('dragover', e => {
-      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
-      e.preventDefault();
-      drop.classList.add('drag');
+    body.querySelector('.lv-more').addEventListener('toggle', e => (S.moreOpen = e.target.open));
+    body.querySelector('#lv-name').addEventListener('input', e => {
+      S.form.videoName = e.target.value;
+      S.nameTouched = Boolean(e.target.value.trim());
     });
-    drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-    drop.addEventListener('drop', async e => {
-      e.preventDefault();
-      drop.classList.remove('drag');
-      const file = [...(e.dataTransfer?.files || [])][0];
-      if (!file) return;
-      if (!/\.(pdf|docx?)$/i.test(file.name)) return showToast(tr('Chỉ nhận file Word (.docx) hoặc PDF.', 'Only Word (.docx) or PDF files.'), 'warning');
-      if (file.size > MAX_DROP_BYTES) return showToast(tr('File quá lớn (tối đa 40 MB).', 'The file is too large (maximum 40 MB).'), 'warning');
-      await loadDocument({ fileName: file.name, contentBase64: await readFileAsBase64(file) });
-    });
-
+    body.querySelector('#lv-dir').addEventListener('click', chooseFolder);
     const bind = (sel, key, fn = v => v) => body.querySelector(sel)?.addEventListener('input', e => (S.form[key] = fn(e.target.value)));
     bind('#lv-num', 'lessonNumber', v => v.trim());
     bind('#lv-title', 'lessonTitle');
+    body.querySelector('#lv-num').addEventListener('input', syncVideoName);
+    body.querySelector('#lv-title').addEventListener('input', syncVideoName);
     bind('#lv-course', 'courseName');
-    bind('#lv-min', 'minutes', v => Math.max(2, Math.min(30, Number(v) || 6)));
+    body.querySelector('#lv-min')?.addEventListener('change', e => {
+      S.form.minutes = e.target.value === 'auto' ? 'auto' : Number(e.target.value);
+      renderSource();
+    });
     bind('#lv-notes', 'extraNotes');
     body.querySelector('#lv-aud')?.addEventListener('change', e => (S.form.audience = e.target.value));
     body.querySelectorAll('input[name="lv-mode"]').forEach(r =>
       r.addEventListener('change', () => {
         S.form.useAi = r.value === 'ai' && r.checked;
-        body.querySelector('.lv-ai').hidden = !S.form.useAi;
+        renderSource();
       }),
     );
+    body.querySelector('#lv-review').addEventListener('change', e => {
+      S.form.review = e.target.checked;
+      renderSource();
+    });
     body.querySelector('#lv-ai-save')?.addEventListener('click', async () => {
       const res = await api.saveAiKey({ key: body.querySelector('#lv-ai-key').value, lang: getLang() });
       if (!check(res)) return;
@@ -243,6 +288,30 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
     body.querySelector('#lv-open-json').addEventListener('click', openSavedScript);
     body.querySelector('#lv-make-script').addEventListener('click', makeScript);
     body.querySelector('#lv-cancel-script').addEventListener('click', () => api.cancelScript());
+    if (d && !S.nameTouched) body.querySelector('#lv-name').select();
+  }
+
+  async function chooseFolder() {
+    if (S.busy) return;
+    const res = await api.chooseOutputDir({ title: tr('Chọn chỗ lưu video bài giảng', 'Choose where to save lecture videos') });
+    if (!res?.ok) return;
+    S.outputDir = res.dir;
+    body?.querySelectorAll('.lv-dir code').forEach(el => {
+      el.textContent = res.dir;
+      el.title = res.dir;
+    });
+  }
+
+  /** A file dropped anywhere on the dialog while choosing the document. */
+  async function onDrop(e) {
+    if (S.step !== 'source' || S.busy || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.preventDefault();
+    body?.querySelector('#lv-drop')?.classList.remove('drag');
+    const file = [...(e.dataTransfer?.files || [])][0];
+    if (!file) return;
+    if (!/\.(pdf|docx?)$/i.test(file.name)) return showToast(tr('Chỉ nhận file Word (.docx) hoặc PDF.', 'Only Word (.docx) or PDF files.'), 'warning');
+    if (file.size > MAX_DROP_BYTES) return showToast(tr('File quá lớn (tối đa 40 MB).', 'The file is too large (maximum 40 MB).'), 'warning');
+    await loadDocument({ fileName: file.name, contentBase64: await readFileAsBase64(file) });
   }
 
   async function loadDocument(opts) {
@@ -255,20 +324,34 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
     if (!check(res) || res.canceled) return;
     S.doc = res.document;
     S.lesson = null;
+    S.result = null;
     S.buffers.clear();
     // what the document says, unless already typed
     S.form.lessonNumber = res.document.meta.lessonNumber || '';
     S.form.lessonTitle = res.document.meta.lessonTitle || '';
     if (res.document.meta.courseName && !config.lectureCourseName) S.form.courseName = res.document.meta.courseName;
+    S.nameTouched = false;
+    S.form.videoName = defaultVideoName();
     renderSource();
   }
 
   async function makeScript() {
     if (!S.doc || S.busy) return;
     const f = S.form;
-    window.hdcStudio.saveConfig({ lectureCourseName: f.courseName, lectureMinutes: f.minutes, lectureUseAi: f.useAi }).catch(() => {});
+    if (!f.videoName.trim()) {
+      showToast(tr('Hãy đặt tên video.', 'Please name the video.'), 'warning');
+      body.querySelector('#lv-name')?.focus();
+      return;
+    }
+    if (f.useAi && !S.ai.hasKey && !S.ai.envKey) {
+      S.moreOpen = true;
+      renderSource();
+      showToast(tr('Hãy dán khóa Claude API, hoặc chọn "Không dùng AI".', 'Paste a Claude API key, or choose "Without AI".'), 'warning', 6000);
+      return;
+    }
+    window.hdcStudio.saveConfig({ lectureCourseName: f.courseName, lectureMinutes: f.minutes, lectureUseAi: f.useAi, lectureReview: f.review }).catch(() => {});
     S.busy = 'script';
-    body.querySelector('#lv-make-script').disabled = true;
+    for (const el of body.querySelectorAll('.lv-quick input, .lv-quick button, .lv-more input, .lv-more select, .lv-more button, #lv-make-script, #lv-pick')) el.disabled = true;
     body.querySelector('#lv-cancel-script').hidden = !f.useAi;
     const started = Date.now();
     setStatus(
@@ -288,17 +371,22 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
     S.busy = '';
     if (!check(res)) {
       setStatus('');
-      if (body.querySelector('#lv-make-script')) {
-        body.querySelector('#lv-make-script').disabled = false;
-        body.querySelector('#lv-cancel-script').hidden = true;
-      }
+      if (body) renderSource();
       return;
     }
     S.lesson = res.lesson;
     S.mode = res.mode;
     S.buffers.clear();
-    S.step = 'script';
+    S.result = null;
+    if (f.review) {
+      S.step = 'script';
+      render();
+      return;
+    }
+    // straight on: the voice, the recording, saved under the name and in the folder chosen
+    S.step = 'video';
     render();
+    run(true);
   }
 
   async function openSavedScript() {
@@ -468,7 +556,8 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
       <div class="lv-video">
         <div class="lv-stage"><canvas id="lv-canvas" width="${S.resolution === '720' ? 1280 : 1920}" height="${S.resolution === '720' ? 720 : 1080}"></canvas></div>
         <div class="lv-video-side">
-          <div class="field-group"><span class="field-label">${escapeHtml(tr('Bài', 'Lesson'))}</span><strong>${escapeHtml(lessonHeading(S.lesson))}</strong></div>
+          <div class="field-group"><span class="field-label">${escapeHtml(tr('Tên video', 'Video name'))}</span><strong>${escapeHtml(S.form.videoName.trim() || lessonFileBase(S.lesson))}</strong>
+            <span class="field-hint">${escapeHtml(lessonHeading(S.lesson))}</span></div>
           <label class="field-group"><span class="field-label">${escapeHtml(tr('Chất lượng', 'Quality'))}</span>
             <select class="input" id="lv-res">
               <option value="1080" ${S.resolution === '1080' ? 'selected' : ''}>Full HD 1920×1080</option>
@@ -507,13 +596,7 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
       renderVideo();
     });
     body.querySelector('#lv-monitor').addEventListener('change', e => (S.monitor = e.target.checked));
-    body.querySelector('#lv-dir').addEventListener('click', async () => {
-      const res = await api.chooseOutputDir({ title: tr('Thư mục lưu video bài giảng', 'Folder for lecture videos') });
-      if (res?.ok) {
-        S.outputDir = res.dir;
-        body.querySelector('.lv-dir code').textContent = res.dir;
-      }
-    });
+    body.querySelector('#lv-dir').addEventListener('click', chooseFolder);
     body.querySelector('#lv-back').addEventListener('click', () => {
       if (S.busy) return;
       S.step = 'script';
@@ -610,7 +693,7 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
       const renderer = createLectureRenderer(plan, S.lesson, S.assets);
       const canvas = body.querySelector('#lv-canvas');
       if (record) {
-        const begin = await api.videoBegin({ fileBase: lessonFileBase(S.lesson), ext: fmt.ext });
+        const begin = await api.videoBegin({ fileBase: S.form.videoName.trim() || lessonFileBase(S.lesson), ext: fmt.ext });
         if (!check(begin)) return;
         job = begin.jobId;
         await api.setRecording(true);
@@ -694,6 +777,15 @@ export async function openLectureStudio({ libraryDocument = null } = {}) {
         true,
       );
       document.addEventListener('keydown', onKey, true);
+      body.addEventListener('dragover', e => {
+        if (S.step !== 'source' || S.busy || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+        e.preventDefault();
+        body.querySelector('#lv-drop')?.classList.add('drag');
+      });
+      body.addEventListener('dragleave', e => {
+        if (!body.contains(e.relatedTarget)) body.querySelector('#lv-drop')?.classList.remove('drag');
+      });
+      body.addEventListener('drop', onDrop);
       render();
       if (libraryDocument?.documentId) loadDocument({ owner: libraryDocument.owner || '', documentId: libraryDocument.documentId, fileName: libraryDocument.fileName });
     },

@@ -14,7 +14,9 @@ import {
   planVideo,
   resolveMoves,
   speechJobs,
+  estimateVideoSeconds,
   splitSpeech,
+  suggestLectureMinutes,
   templateLessonFromDocument,
   toSrt,
 } from '../src/shared/lectureScript.mjs';
@@ -203,4 +205,39 @@ test('planVideo times moves, marks and the thinking countdown inside the beat', 
   const cd = scene.events.find(e => e.type === 'countdown');
   assert.equal(cd.seconds, 5);
   assert.ok(scene.duration >= cd.t + 5);
+});
+
+test('the automatic length follows the amount of content, within bounds', () => {
+  const doc = (chars, parts, pages) => ({
+    kind: 'pdf',
+    pageCount: pages,
+    blocks: [
+      ...Array.from({ length: parts }, (_, i) => ({ type: 'heading', level: 2, text: `${i + 1}. Phần` })),
+      { type: 'para', text: 'x'.repeat(chars) },
+    ],
+  });
+  const short = suggestLectureMinutes(doc(1500, 4, 4));
+  const long = suggestLectureMinutes(doc(6000, 8, 6));
+  assert.ok(short >= 3 && short < long, `${short} < ${long}`);
+  assert.equal(suggestLectureMinutes(doc(0, 0, 0)), 3);
+  assert.equal(suggestLectureMinutes(doc(100000, 40, 60)), 25);
+});
+
+test('without AI, the automatic length reads the whole document; a number of minutes shortens it', () => {
+  const para = 'Đây là một đoạn giảng khá dài về luật cờ, có nhiều câu. Mỗi câu nói một ý riêng để các em dễ nhớ. Câu thứ ba bổ sung thêm ví dụ minh họa cụ thể.';
+  // (each page's text differs: lines repeated on most pages are dropped as headers / footers)
+  const pages = [['BÀI 9', 'LUẬT CỜ'], ...Array.from({ length: 12 }, (_, i) => [`${i + 1}. Phần ${i + 1}`, `${para} Ý ${i}a.`, `${para} Ý ${i}b.`])];
+  const doc = { fileName: 'BÀI 9.pdf', blocks: blocksFromPages(pages) };
+  const spoken = lesson => lesson.sections.reduce((n, s) => n + s.beats.reduce((m, b) => m + b.say.length, 0), 0);
+  const auto = templateLessonFromDocument(doc);
+  const short = templateLessonFromDocument(doc, { minutes: 2 });
+  assert.equal(auto.sections.filter(s => !/tiếp/.test(s.title)).length, 12);
+  assert.ok(spoken(auto) >= 12 * 2 * para.length);
+  assert.ok(spoken(short) < spoken(auto));
+  // a number of minutes is the length of the whole video, and as much of the text as fits is kept
+  const full = estimateVideoSeconds(auto);
+  const four = templateLessonFromDocument(doc, { minutes: 4 });
+  assert.ok(full > 4 * 60, `the document needs more than 4 minutes (${full}s)`);
+  assert.ok(estimateVideoSeconds(four) <= 4 * 60);
+  assert.ok(estimateVideoSeconds(four) > 3 * 60, `${estimateVideoSeconds(four)}s`);
 });

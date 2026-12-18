@@ -34,7 +34,11 @@ Windows desktop application strictly for **Administrator (Admin)** accounts of *
    - Bấm **Sửa trong Studio** để nạp bất kỳ bài tập/thử thách nào đang có trên web vào bàn cờ trực quan để chỉnh sửa và cập nhật lại.
 7. **Ký hiệu nước đi tiếng Việt như trên web** (Vua V, Hậu H, Xe X, Tượng T, Mã M; vd Mf3, Txe5+, e8=H) ở mọi chỗ hiển thị nước đi, kể cả gợi ý Stockfish. Ô đáp án nhận cả kiểu gõ tiếng Việt (Ma4, Xe4, e8=H). Dữ liệu gửi lên web và mã FEN vẫn giữ chuẩn quốc tế. Đổi trong menu ☰ › *Ký hiệu nước đi*.
 8. **Quét database ChessBase** trên mọi ổ đĩa chỉ liệt kê database như trong ChessBase; file nén .cbv/.cbz, database thiếu .cbg, database trống và file nội bộ của chương trình (AppData, Temp, Program Files...) được ẩn, xem lại bằng ô *Hiện cả mục ChessBase không liệt kê*.
-9. **Tự động tìm & cập nhật theo commit mới nhất trên GitHub (GitHub Commit Auto-Update)**:
+9. **Tạo video bài giảng từ giáo trình (Lecture videos)**:
+   - Trong **Kho › Giáo trình**, bấm **Tạo video bài giảng** (hoặc "⋯" › *Tạo video bài giảng...* trên một tài liệu): kéo thả / chọn file Word (`.docx`) hoặc PDF, hoặc dùng tài liệu có sẵn trên web. Ứng dụng tự đọc số bài, tên bài và các mục của giáo trình.
+   - **Kịch bản**: *Claude AI viết* (mô hình `claude-opus-5-5`, đọc cả hình thế cờ trong tài liệu, đi quân minh họa trên bàn cờ; cần khóa Claude API, lưu mã hóa bằng `safeStorage`, hoặc biến môi trường `ANTHROPIC_API_KEY`) hoặc *Không dùng AI* (đọc theo chữ trong tài liệu). Kịch bản luôn có **phần dẫn dắt "Bài học hôm nay có gì?"** ở đầu video, rồi thẻ tiêu đề, các phần của bài, *Tổng kết bài học* và lời chào cuối. Xem và sửa từng câu trước khi tạo video; lưu / mở kịch bản `.json`.
+   - **Video**: giọng đọc tiếng Việt lấy từ máy chủ web (`GET /api/tts`, Piper — máy chủ cần cài Piper), bàn cờ, bảng ý chính và phụ đề theo mẫu video giáo trình HuuDuyChess; ghi theo thời gian thực thành `.mp4` (hoặc `.webm` nếu máy không ghi được MP4), lưu vào `Videos/HuuDuyChess Bài giảng` (đổi được) kèm phụ đề `.srt` và kịch bản `.kichban.json`.
+10. **Tự động tìm & cập nhật theo commit mới nhất trên GitHub (GitHub Commit Auto-Update)**:
    - Tự động kiểm tra commit mới nhất trên nhánh GitHub đã cấu hình (mặc định `the-failure-guy/ChessNTH-Import`, nhánh `main`) khi khởi động ứng dụng và định kỳ mỗi 15 phút (dùng `ETag` / `304 Not Modified` để không tốn hạn mức GitHub API).
    - **Cập nhật trực tiếp theo commit (tức thì)**: ngay sau khi bạn `git push`, ứng dụng tự tải gói commit mới nhất từ GitHub, giải nén an toàn, kiểm tra tính toàn vẹn, kích hoạt và khởi động lại vào đúng commit mới nhất (có cơ chế tự động quay về phiên bản an toàn nếu commit mới bị lỗi khởi động).
    - **Đóng gói tự động `.exe` qua GitHub Actions (`.github/workflows/release-win.yml`)**: mỗi khi đẩy code lên `main`/`master`, GitHub Actions tự động chạy test, gắn mã commit vào `src/shared/build-info.json`, build cả bộ cài NSIS Setup `.exe` và Portable `.exe` kèm mã kiểm tra SHA-256 (`update-manifest.json`), phát hành lên GitHub Release `latest`. Khi commit có thay đổi thư viện/Electron hoặc khi chọn chế độ cài `.exe`, ứng dụng tự tải, kiểm tra SHA-256 và nâng cấp Windows `.exe`.
@@ -99,9 +103,12 @@ npm run test:e2e         # Kiểm thử giao diện Electron thực tế qua CDP
 | `src/shared/chessbase.mjs` | Đọc database ChessBase (`.cbh` + `.cbg` + `.cbp` + `.cbt`) thành PGN (xem `THIRD_PARTY_NOTICES.md`) |
 | `src/renderer/libraryView.js` | Kho Bài tập / Giáo trình (thư mục dạng thẻ + danh sách) |
 | `src/renderer/pushDestinationModal.js` | Hộp thoại chọn thư mục (đẩy bài lên kho, di chuyển) |
+| `src/shared/lectureScript.mjs` | Kịch bản video bài giảng: kiểm tra kịch bản, dựng kịch bản không cần AI, lời đọc (đọc ô cờ, nước đi), dòng thời gian & phụ đề `.srt` |
+| `src/main/docExtract.mjs`, `src/main/lectureAi.mjs` | Đọc giáo trình Word / PDF (`vendor/pdfjs`) và nhờ Claude API viết kịch bản bài giảng |
+| `src/renderer/lectureStudio.js`, `src/renderer/lectureCanvas.js` | Hộp thoại *Tạo video bài giảng* và bộ vẽ / ghi video (canvas + MediaRecorder) |
 | `src/shared/puzzleThemes.mjs` | Danh mục chủ đề thử thách song ngữ khớp 100% `ChessNTH` |
 | `src/renderer/*.js` | Giao diện Studio: Đăng nhập Admin, Bàn cờ Chessground, Form Bài tập, Form Thử thách, Hàng đợi, Trình duyệt Kho Web, Nhập PGN, Cập nhật GitHub |
 | `.github/workflows/release-win.yml` | GitHub Actions tự động chạy test, đóng gói Windows `.exe` và phát hành Release `latest` mỗi lần push |
 | `scripts/generate-build-info.mjs`, `scripts/generate-update-manifest.mjs` | Script nhúng commit SHA khi build và tạo `update-manifest.json` kèm SHA-256 |
-| `vendor/`, `assets/` | Thư viện `chessops`, `chessground`, bộ quân cờ `cburnett` và biểu tượng Windows `.ico` / `.png` |
+| `vendor/`, `assets/` | Thư viện `chessops`, `chessground`, `pdf.js`, bộ quân cờ `cburnett`, logo video bài giảng và biểu tượng Windows `.ico` / `.png` |
 | `tests/` | Bộ kiểm thử Unit, Storage, Auto-Updater, Integration (live `ChessNTH`) và Electron E2E |

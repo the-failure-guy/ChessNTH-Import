@@ -28,3 +28,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## PDF.js
+
+`vendor/pdfjs/` (reads the text of PDF curriculum files for lecture videos) is the legacy build of
+[PDF.js](https://github.com/mozilla/pdf.js) 6.5.438 (`pdfjs-dist`), Copyright Mozilla, under the
+Apache License 2.0: see `vendor/pdfjs/LICENSE`.

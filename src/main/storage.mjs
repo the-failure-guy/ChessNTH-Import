@@ -18,6 +18,12 @@ const DEFAULT_CONFIG = {
   autoCheckUpdates: true,
   autoApplyUpdates: true,
   updateChannel: 'auto', // 'auto' | 'commit' | 'release'
+  // lecture videos made from curriculum documents
+  lectureOutputDir: '', // '' = Videos/HuuDuyChess Bài giảng
+  lectureCourseName: '',
+  lectureMinutes: 6,
+  lectureUseAi: true,
+  lectureResolution: '1080', // '1080' | '720'
 };
 
 const VALID_UPDATE_CHANNELS = new Set(['auto', 'commit', 'release']);
@@ -75,6 +81,7 @@ export function createStorage(
   const sessionPath = path.join(baseDir, 'session.json');
   const draftsPath = path.join(baseDir, 'drafts.json');
   const githubTokenPath = path.join(baseDir, 'github-token.json');
+  const claudeKeyPath = path.join(baseDir, 'claude-api-key.json');
 
   const fallbackRepo = String(defaultGithubRepo || DEFAULT_CONFIG.githubRepo).trim() || DEFAULT_CONFIG.githubRepo;
   const fallbackBranch = String(defaultGithubBranch || DEFAULT_CONFIG.githubBranch).trim() || DEFAULT_CONFIG.githubBranch;
@@ -109,6 +116,11 @@ export function createStorage(
       autoCheckUpdates: saved.autoCheckUpdates !== false,
       autoApplyUpdates: saved.autoApplyUpdates !== false,
       updateChannel,
+      lectureOutputDir: typeof saved.lectureOutputDir === 'string' ? saved.lectureOutputDir : '',
+      lectureCourseName: typeof saved.lectureCourseName === 'string' ? saved.lectureCourseName.slice(0, 80) : '',
+      lectureMinutes: Math.max(2, Math.min(30, Math.round(Number(saved.lectureMinutes) || DEFAULT_CONFIG.lectureMinutes))),
+      lectureUseAi: saved.lectureUseAi !== false,
+      lectureResolution: saved.lectureResolution === '720' ? '720' : '1080',
     };
   }
 
@@ -193,6 +205,39 @@ export function createStorage(
     return list;
   }
 
+  // secrets (GitHub token, Claude API key): encrypted with the OS (safeStorage) when it can
+  function readSecret(filePath) {
+    const saved = readJsonSafe(filePath, null);
+    if (!saved) return '';
+    if (saved.tokenEncrypted && canEncrypt()) {
+      try {
+        return safeStorage.decryptString(Buffer.from(saved.tokenEncrypted, 'base64')).trim();
+      } catch {
+        return '';
+      }
+    }
+    return typeof saved.tokenPlain === 'string' ? saved.tokenPlain.trim() : '';
+  }
+
+  function writeSecret(filePath, value) {
+    const clean = String(value || '').trim();
+    if (!clean) {
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {}
+      return false;
+    }
+    const record = { savedAt: new Date().toISOString() };
+    if (canEncrypt()) record.tokenEncrypted = safeStorage.encryptString(clean).toString('base64');
+    else record.tokenPlain = clean;
+    writeJsonAtomic(filePath, record);
+    return true;
+  }
+
+  const getClaudeKey = () => readSecret(claudeKeyPath);
+  const saveClaudeKey = key => writeSecret(claudeKeyPath, key);
+  const clearClaudeKey = () => writeSecret(claudeKeyPath, '');
+
   function getGithubToken() {
     const saved = readJsonSafe(githubTokenPath, null);
     if (!saved) return '';
@@ -247,5 +292,8 @@ export function createStorage(
     hasGithubToken,
     saveGithubToken,
     clearGithubToken,
+    getClaudeKey,
+    saveClaudeKey,
+    clearClaudeKey,
   };
 }

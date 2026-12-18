@@ -9,6 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const suites = [
   'tests/chessLogic.test.mjs',
   'tests/storage.test.mjs',
+  'tests/lectureScript.test.mjs',
   'tests/updater.test.mjs',
   'tests/apiClient.test.mjs',
   'tests/electronE2e.test.mjs',

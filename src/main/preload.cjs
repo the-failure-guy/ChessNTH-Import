@@ -72,4 +72,29 @@ contextBridge.exposeInMainWorld('hdcStudio', {
     return () => ipcRenderer.removeListener('chessbase:scan-event', handler);
   },
   saveTextFile: opts => ipcRenderer.invoke('dialog:save-text', opts || {}),
+
+  // Lecture videos from curriculum documents
+  lecture: {
+    loadDocument: opts => ipcRenderer.invoke('lecture:load-document', opts || {}),
+    buildScript: opts => ipcRenderer.invoke('lecture:build-script', opts || {}),
+    cancelScript: () => ipcRenderer.invoke('lecture:cancel-script'),
+    onScriptProgress: callback => {
+      if (typeof callback !== 'function') return () => {};
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('lecture:script-progress', handler);
+      return () => ipcRenderer.removeListener('lecture:script-progress', handler);
+    },
+    aiStatus: () => ipcRenderer.invoke('lecture:ai-status'),
+    saveAiKey: opts => ipcRenderer.invoke('lecture:ai-save-key', opts || {}),
+    clearAiKey: () => ipcRenderer.invoke('lecture:ai-clear-key'),
+    speech: opts => ipcRenderer.invoke('lecture:tts', opts || {}),
+    outputDir: () => ipcRenderer.invoke('lecture:output-dir'),
+    chooseOutputDir: opts => ipcRenderer.invoke('lecture:choose-output-dir', opts || {}),
+    videoBegin: opts => ipcRenderer.invoke('lecture:video-begin', opts || {}),
+    videoChunk: opts => ipcRenderer.invoke('lecture:video-chunk', opts || {}),
+    videoFinish: opts => ipcRenderer.invoke('lecture:video-finish', opts || {}),
+    videoAbort: opts => ipcRenderer.invoke('lecture:video-abort', opts || {}),
+    reveal: opts => ipcRenderer.invoke('lecture:reveal', opts || {}),
+    setRecording: on => ipcRenderer.invoke('lecture:recording', { on: Boolean(on) }),
+  },
 });

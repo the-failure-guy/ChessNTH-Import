@@ -413,6 +413,42 @@ export async function downloadLibraryDocument({ serverUrl, token, owner = '', do
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/**
+ * A piece of speech from the server's voice (GET /api/tts, Piper): { status: 200, bytes } with the WAV,
+ * or { status, retryAfter } when the server is busy (429: too many new texts this minute) or has no
+ * voice installed (503). Other failures throw.
+ */
+export async function fetchSpeech({ serverUrl, token = '', text, lang = 'vi' }) {
+  const base = normalizeServerUrl(serverUrl, lang);
+  const url = `${base}/api/tts?text=${encodeURIComponent(String(text || ''))}`;
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { Accept: 'audio/wav', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch (err) {
+    throw new ApiError(msg(lang, `Không kết nối được máy chủ để tạo giọng đọc (${base}).`, `Could not reach the server for the voice (${base}).`), {
+      code: 'network_error',
+      details: err?.message || String(err),
+    });
+  }
+  if (res.status === 429 || res.status === 503) {
+    return { status: res.status, retryAfter: Math.max(1, Math.min(120, Number(res.headers.get('retry-after')) || 60)) };
+  }
+  if (!res.ok) {
+    let serverErr = '';
+    try {
+      serverErr = String((await res.json())?.error || '');
+    } catch {}
+    throw new ApiError(
+      msg(lang, `Máy chủ không tạo được giọng đọc (HTTP ${res.status}${serverErr ? `: ${serverErr}` : ''}).`, `The server could not make the voice (HTTP ${res.status}${serverErr ? `: ${serverErr}` : ''}).`),
+      { status: res.status, code: 'tts_failed' },
+    );
+  }
+  return { status: 200, bytes: new Uint8Array(await res.arrayBuffer()) };
+}
+
 /* ---------------------------------------------------------------------------
    Puzzle Library (/api/library/puzzles & /api/puzzles/overview)
    --------------------------------------------------------------------------- */

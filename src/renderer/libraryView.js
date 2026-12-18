@@ -4,6 +4,7 @@
  * entries as a simple list. Every action sits on the entry: its main button (Sửa / Mở) and a "⋯"
  * menu (rename, move, move limit, delete...). Word / PDF files dropped on the curriculum upload.
  */
+import { openLectureStudio } from './lectureStudio.js';
 import { UCI_RE, formatSanLine } from '../shared/chessLogic.mjs';
 import { getLang, localizeSan, pick, tr } from '../shared/i18n.mjs';
 import { pickLibraryFolder } from './pushDestinationModal.js';
@@ -518,6 +519,7 @@ export function createLibraryView({
     if (section === 'exercises') {
       items.push({ label: tr('Nhân bản trong Studio', 'Duplicate in Studio'), run: () => onOpenExerciseInStudio?.(it, { owner: owner(), duplicate: true }) });
     } else {
+      items.push({ label: tr('Tạo video bài giảng...', 'Make lecture video...'), run: () => openLectureStudio({ libraryDocument: { owner: owner(), documentId: it.id, fileName: it.fileName || `${itemName(it)}.pdf` } }) });
       items.push({ label: tr('Tải về máy...', 'Download...'), run: () => openDocument(it, true) });
     }
     items.push({ label: tr('Đổi tên...', 'Rename...'), run: () => rename('item', it) });
@@ -588,6 +590,11 @@ export function createLibraryView({
           ${
             section === 'exercises'
               ? `<button type="button" class="btn btn-outline" id="lib-move-limits">${escapeHtml(tr('Giới hạn số nước', 'Move limits'))}</button>`
+              : ''
+          }
+          ${
+            section === 'curriculum'
+              ? `<button type="button" class="btn btn-outline" id="lib-lecture-video">${escapeHtml(tr('Tạo video bài giảng', 'Make lecture video'))}</button>`
               : ''
           }
           <button type="button" class="btn btn-outline" id="lib-new-folder">${escapeHtml(tr('Thư mục mới', 'New folder'))}</button>
@@ -718,6 +725,7 @@ export function createLibraryView({
       if (it) openDocument(it, false);
       return;
     }
+    if (e.target.closest('#lib-lecture-video')) return void openLectureStudio();
     if (e.target.closest('#lib-new-folder')) return void newFolder();
     if (e.target.closest('#lib-move-limits')) return editMoveLimits(childFolders(folderId));
     if (e.target.closest('#lib-new-item')) {

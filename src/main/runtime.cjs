@@ -4,14 +4,17 @@
  * HuuDuyChess Studio main runtime module.
  * Loaded either from the bundled app or from a verified GitHub commit update overlay.
  */
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, protocol, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeImage, powerSaveBlocker, protocol, safeStorage, shell } = require('electron');
 
 const MAX_OPEN_TEXT_BYTES = 20 * 1024 * 1024;
 const MAX_CHESSBASE_FILE_BYTES = 1024 * 1024 * 1024;
 // The web server reads JSON bodies up to 25 MB: a base64 file of 18 MB fits
 const MAX_UPLOAD_DOCUMENT_BYTES = 18 * 1024 * 1024;
+// curriculum documents read for a lecture video
+const MAX_LECTURE_DOCUMENT_BYTES = 40 * 1024 * 1024;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -575,6 +578,274 @@ async function startRuntime({
           if (openErr) throw new Error(openErr);
         }
         return { canceled: false, fileName: path.basename(target) };
+      }),
+    );
+
+    /* --- Lecture videos from curriculum documents (src/renderer/lectureStudio.js) --- */
+    const lectureDocs = new Map(); // docId -> { fileName, bytes, doc }
+    const lectureJobs = new Map(); // jobId -> { handle, partPath, filePath }
+    const lectureFiles = new Set(); // videos made in this run: the only files "Mở" / "Hiện trong thư mục" act on
+    let lectureAbort = null;
+    let lecturePowerBlock = null;
+    const lectureMsg = (lang, vi, en) => (lang === 'en' ? en : vi);
+
+    // The Claude SDK from the installed app: a commit update folder has the app's code but no node_modules
+    let anthropicSdk = null;
+    function loadAnthropicSdk() {
+      if (!anthropicSdk) {
+        const sdk = require(require.resolve('@anthropic-ai/sdk', { paths: [APP_ROOT, bundledRoot || APP_ROOT] }));
+        anthropicSdk = sdk.default || sdk.Anthropic || sdk;
+      }
+      return anthropicSdk;
+    }
+
+    const lectureOutputDir = () => storage.getConfig().lectureOutputDir || path.join(app.getPath('videos'), 'HuuDuyChess Bài giảng');
+
+    async function rememberLectureDocument(fileName, bytes, lang) {
+      const { extractDocument } = await import('./docExtract.mjs');
+      const { guessLessonMeta } = await import('../shared/lectureScript.mjs');
+      const doc = await extractDocument(bytes, fileName, lang);
+      if (!doc.blocks.length && doc.kind === 'docx') {
+        throw new Error(lectureMsg(lang, 'File Word không có chữ để làm bài giảng.', 'The Word file has no text to make a lecture from.'));
+      }
+      const docId = crypto.randomUUID();
+      lectureDocs.set(docId, { fileName, bytes, doc: { ...doc, fileName } });
+      // keep the last few only
+      while (lectureDocs.size > 4) lectureDocs.delete(lectureDocs.keys().next().value);
+      return {
+        docId,
+        fileName,
+        kind: doc.kind,
+        pageCount: doc.pageCount,
+        charCount: doc.charCount,
+        imageCount: doc.images.length,
+        outline: doc.blocks.filter(b => b.type === 'heading' && b.level <= 2).map(b => b.text).slice(0, 40),
+        meta: guessLessonMeta(doc.blocks, fileName),
+      };
+    }
+
+    // A document for a lecture: picked on the computer, dropped ({ fileName, contentBase64 }) or from the library
+    handleIpc('lecture:load-document', (_event, { fileName = '', contentBase64 = '', owner = '', documentId = '', title = '', lang = 'vi' } = {}) =>
+      runIpc(async () => {
+        let name = path.basename(String(fileName || ''));
+        let bytes;
+        if (documentId) {
+          const sess = requireActiveAdminSession(lang);
+          bytes = Buffer.from(await api.downloadLibraryDocument({ serverUrl: sess.serverUrl, token: sess.token, owner, documentId, lang }));
+        } else if (contentBase64) {
+          bytes = Buffer.from(String(contentBase64), 'base64');
+        } else {
+          const picked = await dialog.showOpenDialog(mainWindow, {
+            title: title || 'Curriculum',
+            properties: ['openFile'],
+            filters: [
+              { name: 'Word / PDF', extensions: ['pdf', 'docx', 'doc'] },
+              { name: 'All Files', extensions: ['*'] },
+            ],
+          });
+          if (picked.canceled || !picked.filePaths.length) return { canceled: true };
+          const stat = await fs.promises.stat(picked.filePaths[0]);
+          if (stat.size > MAX_LECTURE_DOCUMENT_BYTES) {
+            throw new Error(lectureMsg(lang, 'File quá lớn (tối đa 40 MB).', 'The file is too large (maximum 40 MB).'));
+          }
+          name = path.basename(picked.filePaths[0]);
+          bytes = await fs.promises.readFile(picked.filePaths[0]);
+        }
+        if (bytes.length > MAX_LECTURE_DOCUMENT_BYTES) throw new Error(lectureMsg(lang, 'File quá lớn (tối đa 40 MB).', 'The file is too large (maximum 40 MB).'));
+        return { canceled: false, document: await rememberLectureDocument(name || 'document.pdf', bytes, lang) };
+      }),
+    );
+
+    // The script: written by Claude (useAi) or made from the document's own text
+    handleIpc('lecture:build-script', (event, { docId, useAi = true, options = {}, lang = 'vi' } = {}) =>
+      runIpc(async () => {
+        const entry = lectureDocs.get(String(docId || ''));
+        if (!entry) throw new Error(lectureMsg(lang, 'Hãy chọn lại tài liệu.', 'Please choose the document again.'));
+        const opts = {
+          courseName: String(options.courseName || '').slice(0, 80),
+          lessonNumber: String(options.lessonNumber || '').slice(0, 8),
+          lessonTitle: String(options.lessonTitle || '').slice(0, 120),
+          minutes: Math.max(2, Math.min(30, Math.round(Number(options.minutes) || 6))),
+          audience: String(options.audience || '').slice(0, 200),
+          extraNotes: String(options.extraNotes || '').slice(0, 2000),
+        };
+        if (!useAi) {
+          const { templateLessonFromDocument } = await import('../shared/lectureScript.mjs');
+          return { mode: 'template', lesson: templateLessonFromDocument(entry.doc, opts) };
+        }
+        const { writeLectureScript } = await import('./lectureAi.mjs');
+        lectureAbort?.abort();
+        const abort = new AbortController();
+        lectureAbort = abort;
+        try {
+          const res = await writeLectureScript({
+            Anthropic: loadAnthropicSdk(),
+            doc: entry.doc,
+            bytes: entry.bytes,
+            apiKey: storage.getClaudeKey(),
+            options: opts,
+            signal: abort.signal,
+            lang,
+            onProgress: chars => {
+              if (!event.sender.isDestroyed()) event.sender.send('lecture:script-progress', { chars });
+            },
+          });
+          // the lesson number / name typed in the form win over the ones Claude read
+          if (opts.lessonNumber) res.lesson.lessonNumber = opts.lessonNumber;
+          if (opts.lessonTitle) res.lesson.lessonTitle = opts.lessonTitle;
+          return { mode: 'ai', lesson: res.lesson, usage: res.usage, model: res.model };
+        } finally {
+          if (lectureAbort === abort) lectureAbort = null;
+        }
+      }),
+    );
+
+    handleIpc('lecture:cancel-script', () =>
+      runIpc(async () => {
+        lectureAbort?.abort();
+        return { canceled: true };
+      }),
+    );
+
+    handleIpc('lecture:ai-status', () =>
+      runIpc(async () => ({
+        hasKey: Boolean(storage.getClaudeKey()),
+        envKey: Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN),
+      })),
+    );
+
+    handleIpc('lecture:ai-save-key', (_event, { key = '', lang = 'vi' } = {}) =>
+      runIpc(async () => {
+        const clean = String(key || '').trim();
+        if (!/^sk-ant-[\w-]{20,}$/.test(clean)) {
+          throw new Error(lectureMsg(lang, 'Khóa Claude API phải bắt đầu bằng "sk-ant-".', 'A Claude API key starts with "sk-ant-".'));
+        }
+        storage.saveClaudeKey(clean);
+        return { hasKey: true };
+      }),
+    );
+
+    handleIpc('lecture:ai-clear-key', () =>
+      runIpc(async () => {
+        storage.clearClaudeKey();
+        return { hasKey: false };
+      }),
+    );
+
+    // One piece of speech from the server's voice, kept on disk so a script read again costs nothing
+    handleIpc('lecture:tts', (_event, { text = '', lang = 'vi' } = {}) =>
+      runIpc(async () => {
+        const sess = requireActiveAdminSession(lang);
+        const clean = String(text || '').trim().slice(0, 400);
+        if (!clean) throw new Error('text is required');
+        const dir = path.join(dataDir, 'lecture-tts');
+        const file = path.join(dir, `${crypto.createHash('sha1').update(`${sess.serverUrl}\n${clean}`).digest('hex')}.wav`);
+        try {
+          return { status: 200, cached: true, bytes: new Uint8Array(await fs.promises.readFile(file)) };
+        } catch {}
+        const res = await api.fetchSpeech({ serverUrl: sess.serverUrl, token: sess.token, text: clean, lang });
+        if (res.status === 200) {
+          await fs.promises.mkdir(dir, { recursive: true });
+          await fs.promises.writeFile(`${file}.tmp`, res.bytes);
+          await fs.promises.rename(`${file}.tmp`, file);
+        }
+        return res;
+      }),
+    );
+
+    handleIpc('lecture:output-dir', () => runIpc(async () => ({ dir: lectureOutputDir() })));
+
+    handleIpc('lecture:choose-output-dir', (_event, { title = '' } = {}) =>
+      runIpc(async () => {
+        const picked = await dialog.showOpenDialog(mainWindow, {
+          title: title || 'Folder',
+          defaultPath: lectureOutputDir(),
+          properties: ['openDirectory', 'createDirectory'],
+        });
+        if (picked.canceled || !picked.filePaths.length) return { canceled: true, dir: lectureOutputDir() };
+        storage.saveConfig({ lectureOutputDir: picked.filePaths[0] });
+        return { canceled: false, dir: picked.filePaths[0] };
+      }),
+    );
+
+    // The video is written while it is recorded: begin (a .part file), chunks, then finish (renamed)
+    handleIpc('lecture:video-begin', (_event, { fileBase = '', ext = 'mp4' } = {}) =>
+      runIpc(async () => {
+        const dir = lectureOutputDir();
+        await fs.promises.mkdir(dir, { recursive: true });
+        const safeExt = ext === 'webm' ? 'webm' : 'mp4';
+        const base = String(fileBase || 'Bai_giang').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 100) || 'Bai_giang';
+        let filePath = path.join(dir, `${base}.${safeExt}`);
+        for (let n = 2; fs.existsSync(filePath) || fs.existsSync(`${filePath}.part`); n++) filePath = path.join(dir, `${base} (${n}).${safeExt}`);
+        const partPath = `${filePath}.part`;
+        const handle = await fs.promises.open(partPath, 'w');
+        const jobId = crypto.randomUUID();
+        lectureJobs.set(jobId, { handle, partPath, filePath });
+        return { jobId, filePath };
+      }),
+    );
+
+    handleIpc('lecture:video-chunk', (_event, { jobId, bytes } = {}) =>
+      runIpc(async () => {
+        const job = lectureJobs.get(String(jobId || ''));
+        if (!job) throw new Error('unknown video job');
+        if (bytes && bytes.byteLength) await job.handle.write(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        return {};
+      }),
+    );
+
+    handleIpc('lecture:video-finish', (_event, { jobId, srt = '', scriptJson = '' } = {}) =>
+      runIpc(async () => {
+        const job = lectureJobs.get(String(jobId || ''));
+        if (!job) throw new Error('unknown video job');
+        lectureJobs.delete(String(jobId));
+        await job.handle.close();
+        await fs.promises.rename(job.partPath, job.filePath);
+        const stem = job.filePath.replace(/\.(mp4|webm)$/i, '');
+        let srtPath = '';
+        if (srt) {
+          srtPath = `${stem}.srt`;
+          await fs.promises.writeFile(srtPath, String(srt), 'utf8');
+        }
+        // the script next to the video, to open and change later ("Mở kịch bản")
+        if (scriptJson) await fs.promises.writeFile(`${stem}.kichban.json`, String(scriptJson), 'utf8');
+        lectureFiles.add(job.filePath);
+        return { filePath: job.filePath, srtPath };
+      }),
+    );
+
+    handleIpc('lecture:video-abort', (_event, { jobId } = {}) =>
+      runIpc(async () => {
+        const job = lectureJobs.get(String(jobId || ''));
+        if (!job) return {};
+        lectureJobs.delete(String(jobId));
+        await job.handle.close().catch(() => {});
+        await fs.promises.rm(job.partPath, { force: true }).catch(() => {});
+        return {};
+      }),
+    );
+
+    handleIpc('lecture:reveal', (_event, { filePath = '', open = false } = {}) =>
+      runIpc(async () => {
+        if (!lectureFiles.has(String(filePath))) throw new Error('unknown file');
+        if (open) {
+          const err = await shell.openPath(String(filePath));
+          if (err) throw new Error(err);
+        } else shell.showItemInFolder(String(filePath));
+        return {};
+      }),
+    );
+
+    // While a video records: the window keeps drawing when hidden, and the computer does not sleep
+    handleIpc('lecture:recording', (_event, { on = false } = {}) =>
+      runIpc(async () => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setBackgroundThrottling(!on);
+        if (on && lecturePowerBlock === null) lecturePowerBlock = powerSaveBlocker.start('prevent-app-suspension');
+        if (!on && lecturePowerBlock !== null) {
+          powerSaveBlocker.stop(lecturePowerBlock);
+          lecturePowerBlock = null;
+        }
+        return {};
       }),
     );
 
